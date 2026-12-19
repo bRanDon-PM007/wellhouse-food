@@ -1,0 +1,349 @@
+import { accessHousehold } from "./storage.mjs?v=1";
+import { nutrients, meals, units, scaleNutrition, totalNutrition, dayKey, timeKey } from "./nutrition.mjs?v=1";
+
+const root = document.querySelector("#wh-food");
+const get = (selector) => root.querySelector(selector);
+const dialog = get("dialog");
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const fmt = (value) => value == null ? "—" : number.format(value);
+const esc = (value) => String(value).replace(/[&<>"']/g, (character) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+})[character]);
+const labelDate = (day) => day === dayKey() ? "Today" :
+  new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" })
+    .format(new Date(day + "T12:00"));
+const id = () => crypto.randomUUID();
+let state;
+let profileId = "profile-1";
+let day = dayKey();
+let page = "diary";
+let saving = false;
+let draft;
+let installPrompt;
+
+const profileName = (profile = profileId) => state.profiles.find((person) => person.id === profile).name;
+const entriesFor = (profile = profileId, date = day) => state.entries
+  .filter((entry) => entry.profileId === profile && entry.day === date)
+  .sort((a, b) => a.time.localeCompare(b.time));
+const status = (message) => { get(".wh-status").textContent = message; };
+const heading = (title, subtitle, action = "") =>
+  `<div class="wh-heading"><div><p class="wh-kicker">${esc(subtitle)}</p><h1>${title}<span>.</span></h1></div>${action}</div>`;
+
+function renderMeals(entries) {
+  return meals.map((meal) => {
+    const rows = entries.filter((entry) => entry.meal === meal);
+    return `<div class="wh-meal"><div class="wh-row"><h2>${meal}</h2><button data-add="${meal}" aria-label="Add food to ${meal}">+ Add</button></div>
+      ${rows.map((entry) => `<button class="wh-entry wh-row" data-entry="${esc(entry.id)}"><span>${esc(entry.name)}
+      <small>· ${fmt(entry.amount)} ${esc(entry.unit)} · ${entry.time}</small></span>
+      <span>${fmt(entry.nutrition.kcal)} kcal ›</span></button>`).join("")}</div>`;
+  }).join("");
+}
+
+function renderLibrary(term = "") {
+  const foods = state.foods.filter((food) => food.name.toLowerCase().includes(term.trim().toLowerCase()));
+  get(".wh-list").innerHTML = foods.length ? foods.map((food) =>
+    `<div class="wh-row"><button data-food="${esc(food.id)}"><b>${esc(food.name)}</b><small>${fmt(food.nutrition.kcal)} kcal per ${esc(food.unit)}</small></button>
+    <button data-edit-food="${esc(food.id)}" aria-label="Edit ${esc(food.name)}">Edit</button></div>`
+  ).join("") : '<p class="wh-muted">No matching foods. Add a food to get started.</p>';
+}
+
+function render() {
+  get(".wh-profiles").innerHTML = state.profiles.map(({ id, name }) =>
+    `<button data-person="${esc(id)}" aria-pressed="${id === profileId}"><span class="wh-avatar" aria-hidden="true">${esc(Array.from(name)[0])}</span><span>${esc(name)}</span></button>`
+  ).join("");
+  root.querySelectorAll("[data-page]").forEach((button) => {
+    if (button.dataset.page === page) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  const main = get(".wh-main");
+  if (page === "library") {
+    main.innerHTML = heading("Food library", "Shared by your household", '<button class="wh-primary" data-new>+ Add food</button>') +
+      '<div class="wh-panel"><label>Search saved foods<input type="search" data-search></label><div class="wh-list"></div></div>';
+    renderLibrary();
+    return;
+  }
+  const entries = entriesFor();
+  if (page === "history") {
+    main.innerHTML = heading("History", profileName(), `<label>Log date<input type="date" data-date value="${day}" max="${dayKey()}"></label>`) +
+      `<div class="wh-panel"><p>${esc(labelDate(day))} · ${fmt(totalNutrition(entries).kcal.value)} kcal</p>${renderMeals(entries)}</div>`;
+    return;
+  }
+  const totals = totalNutrition(entries);
+  const recent = [...new Set(state.entries.filter((entry) => entry.profileId === profileId)
+    .slice().reverse().map((entry) => entry.foodId))].filter(Boolean).slice(0, 3)
+    .map((foodId) => state.foods.find((food) => food.id === foodId)).filter(Boolean);
+  main.innerHTML = heading("Food diary", labelDate(day) + " · " + profileName(), '<button class="wh-primary" data-add="Snacks">+ Log food</button>') +
+    `<div class="wh-grid"><div class="wh-panel wh-summary"><h2>Calories logged</h2>
+    <p class="wh-total">${fmt(totals.kcal.value)} <span class="wh-unit">kcal</span></p>
+    <div class="wh-macros">${nutrients.slice(1).map(([key, name]) => {
+      const { value, missing } = totals[key];
+      return `<span>${name} ${missing === entries.length && missing > 0 ? "—" : fmt(value) + " g"}${missing ? "*" : ""}</span>`;
+    }).join("")}</div>
+    ${nutrients.some(([key]) => totals[key].missing) ? '<small>* Some entries have missing macro values.</small>' : ""}
+    <div class="wh-quick">${recent.map((food) => `<button data-repeat="${esc(food.id)}">+1 ${esc(food.unit)} · ${esc(food.name)}<small> · Snacks</small></button>`).join("")}
+    <button data-summary>Daily recap</button></div></div><div class="wh-panel">${renderMeals(entries)}</div></div>`;
+}
+
+function present(title, body, nextDraft) {
+  draft = nextDraft;
+  get(".wh-dialog").innerHTML = `<div class="wh-row"><h2 id="wh-dialog-title">${esc(title)}</h2><button data-close aria-label="Close">×</button></div>${body}`;
+  if (!dialog.open) dialog.showModal();
+}
+
+function nutritionFields(values = {}) {
+  return `<div class="wh-pair">${nutrients.map(([key, title, unit]) =>
+    `<label>${title} (${unit})<input name="${key}" type="number" min="0" max="10000" step="0.01"
+      value="${values[key] ?? ""}" ${key === "kcal" ? "required" : 'placeholder="Optional"'}></label>`
+  ).join("")}</div>`;
+}
+
+function selectMeal(selected) {
+  return `<label>Meal<select name="meal">${meals.map((meal) =>
+    `<option ${meal === selected ? "selected" : ""}>${meal}</option>`).join("")}</select></label>`;
+}
+
+function entryDetails(meal, date, time) {
+  return selectMeal(meal) + `<div class="wh-pair"><label>Date<input name="day" type="date" value="${date}" max="${dayKey()}" required></label>
+    <label>Time eaten<input name="time" type="time" value="${time}" required></label></div>`;
+}
+
+function foodEditor(food) {
+  present(food ? "Edit food" : "Add food", `<form><label>Food name<input name="name" maxlength="60" value="${esc(food?.name ?? "")}" required></label>
+    <label>Portion<select name="unit">${units.map((unit) => `<option value="${unit}" ${food?.unit === unit ? "selected" : ""}>1 ${unit}</option>`).join("")}</select></label>
+    <p class="wh-muted">Nutrition for one portion</p>${nutritionFields(food?.nutrition)}<button class="wh-primary">Save food</button></form>`,
+  { type: "food", id: food?.id });
+}
+
+function picker(meal) {
+  present("Log food", `<p class="wh-muted">${esc(profileName())} · ${esc(labelDate(day))} · ${meal}</p>
+  <div class="wh-list">${state.foods.map((food) => `<button data-food="${esc(food.id)}" data-meal="${meal}"><b>${esc(food.name)}</b>
+  <small>${fmt(food.nutrition.kcal)} kcal per ${esc(food.unit)}</small></button>`).join("")}
+  <button data-quick="${meal}">Enter a one-off food</button><button data-new>+ Add to library</button></div>`);
+}
+
+function entryEditor(meal, entry) {
+  present(entry ? "Edit entry" : "One-off food", `<p class="wh-muted">${esc(profileName())}</p><form>
+    <label>Food name<input name="name" maxlength="60" value="${esc(entry?.name ?? "")}" required></label>
+    ${entryDetails(meal, entry?.day ?? day, entry?.time ?? timeKey())}
+    <p class="wh-muted">Nutrition for the full amount eaten</p>${nutritionFields(entry?.nutrition)}
+    <button class="wh-primary">${entry ? "Save changes" : "Log food"}</button>
+    ${entry ? '<button type="button" data-delete>Delete entry</button>' : ""}</form>`,
+  { type: "entry", entry, profileId });
+}
+
+function portions(food, meal) {
+  present(food.name, `<p class="wh-muted">${fmt(food.nutrition.kcal)} kcal per ${esc(food.unit)}</p><form>
+    ${entryDetails(meal, day, timeKey())}
+    <div class="wh-fields">${state.profiles.map((person) => {
+      const checked = person.id === profileId;
+      return `<div class="wh-person"><label><input type="checkbox" name="person" value="${esc(person.id)}" ${checked ? "checked" : ""}>${esc(person.name)}</label>
+      <label>${esc(food.unit)}<input name="amount-${esc(person.id)}" type="number" min="0.01" max="100" step="0.01" value="1" ${checked ? "required" : "disabled"}></label>
+      <output data-portion="${esc(person.id)}"></output></div>`;
+    }).join("")}</div><button class="wh-primary" data-save-portions>Log food</button></form>`,
+  { type: "portions", food });
+  updatePortions();
+}
+
+function updatePortions() {
+  let count = 0;
+  for (const choice of dialog.querySelectorAll('input[name="person"]')) {
+    const input = dialog.querySelector(`[name="amount-${choice.value}"]`);
+    const output = dialog.querySelector(`[data-portion="${choice.value}"]`);
+    input.disabled = !choice.checked;
+    input.required = choice.checked;
+    output.textContent = choice.checked && input.value ? fmt(Number(input.value) * draft.food.nutrition.kcal) + " kcal" : "—";
+    count += Number(choice.checked);
+  }
+  const button = get("[data-save-portions]");
+  button.textContent = "Log for " + count + (count === 1 ? " person" : " people");
+  button.disabled = count === 0 || saving;
+}
+
+async function save(update, message) {
+  if (saving) return;
+  saving = true;
+  const submit = dialog.querySelector('form button:not([type="button"])');
+  if (submit) submit.disabled = true;
+  try {
+    state = await accessHousehold(update);
+    if (dialog.open) dialog.close();
+    render();
+    status(message);
+  } catch (error) {
+    status("Couldn’t save. " + error.message);
+    if (dialog.open) {
+      let notice = dialog.querySelector("[data-error]");
+      if (!notice) {
+        notice = document.createElement("p");
+        notice.dataset.error = "";
+        notice.setAttribute("role", "alert");
+        get(".wh-dialog").append(notice);
+      }
+      notice.textContent = "Couldn’t save. " + error.message;
+    }
+  } finally {
+    saving = false;
+    if (submit) submit.disabled = false;
+  }
+}
+
+function readNutrition(form) {
+  return Object.fromEntries(nutrients.map(([key]) => [
+    key, form.get(key) === "" ? null : Number(form.get(key))
+  ]));
+}
+
+function newLog(food, person, amount, date, time, meal, batchId) {
+  return { id: id(), batchId, profileId: person, day: date, time, meal,
+    foodId: food.id, name: food.name, unit: food.unit, amount,
+    nutrition: scaleNutrition(food.nutrition, amount) };
+}
+
+root.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button || !state || saving) return;
+  const data = button.dataset;
+  if (data.close !== undefined) dialog.close();
+  if (data.page) {
+    page = data.page;
+    if (page === "diary") day = dayKey();
+    render();
+  }
+  if (data.person) {
+    profileId = data.person;
+    render();
+    get(`[data-person="${profileId}"]`).focus();
+  }
+  if (data.profiles !== undefined) {
+    present("Household names", `<form>${state.profiles.map(({ name, id }, index) =>
+      `<label>Profile ${index + 1}<input name="${id}" maxlength="24" required value="${esc(name)}"></label>`
+    ).join("")}<button class="wh-primary">Save names</button></form>`, { type: "profiles" });
+  }
+  if (data.new !== undefined || data.editFood) foodEditor(state.foods.find(({ id }) => id === data.editFood));
+  if (data.add) picker(data.add);
+  if (data.quick) entryEditor(data.quick);
+  if (data.food) portions(state.foods.find(({ id }) => id === data.food), data.meal || "Snacks");
+  if (data.entry) {
+    const entry = state.entries.find(({ id }) => id === data.entry);
+    entryEditor(entry.meal, entry);
+  }
+  if (data.delete !== undefined && draft?.entry) {
+    const entryId = draft.entry.id;
+    save((fresh) => { fresh.entries = fresh.entries.filter(({ id }) => id !== entryId); }, "Entry deleted.");
+  }
+  if (data.repeat) {
+    const food = state.foods.find(({ id }) => id === data.repeat);
+    const log = newLog(food, profileId, 1, dayKey(), timeKey(), "Snacks", id());
+    save((fresh) => fresh.entries.push(log), "Logged one " + food.unit + " for " + profileName() + ".");
+  }
+  if (data.summary !== undefined) {
+    const entries = entriesFor();
+    const totals = totalNutrition(entries);
+    const incomplete = entries.filter(({ nutrition }) => nutrients.some(([key]) => nutrition[key] == null)).length;
+    present("Daily recap", entries.length ?
+      `<p>${esc(profileName())} logged ${entries.length} ${entries.length === 1 ? "entry" : "entries"} totaling ${fmt(totals.kcal.value)} kcal.</p>
+       <p class="wh-muted">${incomplete ? incomplete + " entries have incomplete macros." : "All entries have calories, protein, carbs, and fat."}</p>`
+      : "<p>Log a meal or snack to see a recap.</p>");
+  }
+});
+
+root.addEventListener("input", (event) => {
+  if (event.target.matches("[data-search]")) renderLibrary(event.target.value);
+  if (dialog.open && draft?.type === "portions") updatePortions();
+});
+root.addEventListener("change", (event) => {
+  if (event.target.matches("[data-date]") && event.target.validity.valid && event.target.value) {
+    day = event.target.value;
+    render();
+  }
+});
+root.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!draft || saving) return;
+  const form = new FormData(event.target);
+  const name = form.get("name")?.trim();
+  if (form.has("name") && !name) {
+    const input = event.target.elements.name;
+    input.setCustomValidity("Enter a name.");
+    input.reportValidity();
+    input.addEventListener("input", () => input.setCustomValidity(""), { once: true });
+    return;
+  }
+  if (draft.type === "profiles") {
+    const names = state.profiles.map(({ id, name }) => form.get(id).trim() || name);
+    save((fresh) => fresh.profiles.forEach((person, index) => { person.name = names[index]; }), "Names saved.");
+    return;
+  }
+  if (draft.type === "food") {
+    const existingId = draft.id;
+    const food = { id: existingId ?? id(), name, unit: form.get("unit"), nutrition: readNutrition(form) };
+    save((fresh) => {
+      const existing = fresh.foods.find((item) => item.id === existingId);
+      if (existing) Object.assign(existing, food);
+      else fresh.foods.push(food);
+    }, "Saved to the shared library.");
+    return;
+  }
+  const date = form.get("day"), time = form.get("time"), meal = form.get("meal");
+  if (date === dayKey() && time > timeKey()) {
+    const input = event.target.elements.time;
+    input.setCustomValidity("Choose a time that has already passed.");
+    input.reportValidity();
+    event.target.addEventListener("input", () => input.setCustomValidity(""), { once: true });
+    return;
+  }
+  if (draft.type === "entry") {
+    const prior = draft.entry;
+    const entry = { ...(prior ?? { id: id(), amount: 1, unit: "serving", profileId: draft.profileId }),
+      name, day: date, time, meal, nutrition: readNutrition(form) };
+    save((fresh) => {
+      const existing = fresh.entries.find((item) => item.id === entry.id);
+      if (prior && !existing) throw new Error("This entry was removed in another window.");
+      if (existing) Object.assign(existing, entry);
+      else fresh.entries.push(entry);
+    }, "Diary updated.");
+    return;
+  }
+  if (draft.type === "portions") {
+    const recipients = form.getAll("person");
+    if (!recipients.length) return;
+    const batchId = id();
+    const logs = recipients.map((person) =>
+      newLog(draft.food, person, Number(form.get("amount-" + person)), date, time, meal, batchId));
+    save((fresh) => fresh.entries.push(...logs), "Logged for " + recipients.map(profileName).join(", ") + ".");
+  }
+});
+
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || dialog.open || saving || !state) return;
+  try {
+    state = await accessHousehold();
+    if (page === "diary") day = dayKey();
+    render();
+  } catch (error) {
+    status(error.message);
+  }
+});
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => status("Offline installation requires HTTPS or localhost."));
+}
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  get("#install").hidden = false;
+});
+get("#install").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  const prompt = installPrompt;
+  installPrompt = undefined;
+  get("#install").hidden = true;
+  await prompt.prompt();
+});
+window.addEventListener("appinstalled", () => { get("#install").hidden = true; });
+
+try {
+  state = await accessHousehold();
+  render();
+} catch (error) {
+  get(".wh-main").textContent = "Couldn’t open the food diary. " + error.message;
+}

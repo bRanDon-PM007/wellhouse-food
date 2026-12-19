@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#121019">
+<title>Wellhouse Food</title>
+<link rel="icon" href="./assets/icon-192.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./src/style.css?v=1">
+<script type="module" src="./src/app.mjs?v=1"></script>
+</head>
+<body>
+<div id="wh-food">
+  <div class="wh-app">
+    <header><strong>Wellhouse<span>.</span> Food</strong><nav aria-label="Food navigation"><button data-page="diary">Diary</button><button data-page="library">Library</button><button data-page="history">History</button></nav></header>
+    <div class="wh-house"><div class="wh-row"><small>YOUR HOUSEHOLD</small><button data-profiles>Edit names</button></div><div class="wh-profiles" role="group" aria-label="Choose a profile"></div></div>
+    <main class="wh-main"><p>Opening your food diary…</p></main>
+    <p class="wh-status" role="status"></p>
+    <footer><span>Stored on this device</span><button id="install" hidden>Install app</button></footer>
+  </div>
+  <dialog aria-labelledby="wh-dialog-title"><div class="wh-dialog"></div></dialog>
+</div>
+</body>
+</html>
