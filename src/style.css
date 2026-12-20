@@ -68,3 +68,7 @@ body{margin:0;padding:clamp(7px,3vw,24px);background:#0f0d15}
 #wh-food .wh-primary:disabled{opacity:.55;cursor:default}
 #wh-food footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #wh-food [hidden]{display:none!important}
+
+#wh-food .wh-actions{display:flex;gap:6px;flex-wrap:wrap}
+#wh-food .label-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+#wh-food input[type=file]{height:auto;min-height:42px;font-size:13px}

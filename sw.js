@@ -1,8 +1,9 @@
 const prefix = "wellhouse-food-shell-";
-const cacheName = prefix + "1";
+const cacheName = prefix + "2";
 const files = [
-  "./", "./index.html", "./src/app.mjs?v=1", "./src/storage.mjs?v=1",
-  "./src/nutrition.mjs?v=1", "./src/style.css?v=1", "./manifest.webmanifest",
+  "./", "./index.html", "./src/app.mjs?v=2", "./src/storage.mjs?v=1",
+  "./src/nutrition.mjs?v=1", "./src/style.css?v=2", "./manifest.webmanifest",
+  "./src/ocr.mjs?v=1", "./src/label.mjs?v=1",
   "./assets/icon-192.png", "./assets/icon-512.png"
 ];
 self.addEventListener("install", (event) => {
@@ -25,6 +26,12 @@ self.addEventListener("fetch", (event) => {
     if (request.mode === "navigate") {
       return fetch(request).catch(() => cache.match("./index.html"));
     }
-    return (await cache.match(request)) || fetch(request);
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    const response = await fetch(request);
+    if (response.ok && request.url.startsWith(new URL("./vendor/ocr-v1/", self.registration.scope).href)) {
+      try { await cache.put(request, response.clone()); } catch { /* Scanning still works online. */ }
+    }
+    return response;
   })());
 });

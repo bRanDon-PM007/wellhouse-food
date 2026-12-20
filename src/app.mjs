@@ -1,6 +1,9 @@
 import { accessHousehold } from "./storage.mjs?v=1";
 import { nutrients, meals, units, scaleNutrition, totalNutrition, dayKey, timeKey } from "./nutrition.mjs?v=1";
 
+import { parseNutritionLabel, portionFactor } from "./label.mjs?v=1";
+import { readLabelPhoto } from "./ocr.mjs?v=1";
+
 const root = document.querySelector("#wh-food");
 const get = (selector) => root.querySelector(selector);
 const dialog = get("dialog");
@@ -57,7 +60,7 @@ function render() {
   });
   const main = get(".wh-main");
   if (page === "library") {
-    main.innerHTML = heading("Food library", "Shared by your household", '<button class="wh-primary" data-new>+ Add food</button>') +
+    main.innerHTML = heading("Food library", "Shared by your household", '<div class="wh-actions"><button class="wh-primary" data-scan>Scan label</button><button data-new>+ Add food</button></div>') +
       '<div class="wh-panel"><label>Search saved foods<input type="search" data-search></label><div class="wh-list"></div></div>';
     renderLibrary();
     return;
@@ -92,7 +95,7 @@ function present(title, body, nextDraft) {
 
 function nutritionFields(values = {}) {
   return `<div class="wh-pair">${nutrients.map(([key, title, unit]) =>
-    `<label>${title} (${unit})<input name="${key}" type="number" min="0" max="10000" step="0.01"
+    `<label>${title} (${unit})<input name="${key}" type="number" min="0" max="10000" step="any"
       value="${values[key] ?? ""}" ${key === "kcal" ? "required" : 'placeholder="Optional"'}></label>`
   ).join("")}</div>`;
 }
@@ -114,11 +117,96 @@ function foodEditor(food) {
   { type: "food", id: food?.id });
 }
 
+const labelBases = [
+  ["serving", "Per serving"], ["100g", "Per 100 g"],
+  ["100ml", "Per 100 ml"], ["pack", "Per pack"]
+];
+
+function startScan() {
+  present("Scan nutrition label", `<p class="wh-muted">Fill the photo with the nutrition table, including its serving size and column headings.</p>
+    <div class="wh-fields">
+      <label>Take a photo<input type="file" accept="image/*" capture="environment" data-label-photo></label>
+      <label>Choose a photo<input type="file" accept="image/*" data-label-photo></label>
+      <p data-scan-status role="status">Text recognition runs on this device.</p>
+      <button data-new>Enter nutrition manually</button>
+    </div>`, { type: "scan" });
+}
+
+async function scanPhoto(file) {
+  if (!file || draft?.type !== "scan") return;
+  const context = draft;
+  const active = () => dialog.open && draft === context;
+  const message = (text) => { if (active()) get("[data-scan-status]").textContent = text; };
+  const inputs = get(".wh-dialog").querySelectorAll('input[type="file"]');
+  inputs.forEach((input) => { input.disabled = true; });
+  message("Preparing the scanner. First use may download its files…");
+  try {
+    const text = await readLabelPhoto(file, message);
+    if (active()) reviewScan(text);
+  } catch (error) {
+    message("Couldn’t read this photo. Try another photo online or enter nutrition manually.");
+  } finally {
+    if (active()) inputs.forEach((input) => { input.value = ""; input.disabled = false; });
+  }
+}
+
+function reviewScan(text) {
+  const columns = parseNutritionLabel(text);
+  const multi = columns.length > 1;
+  const initial = multi ? undefined : columns[0];
+  const found = columns.some(({ nutrition }) => Object.values(nutrition).some((value) => value != null));
+  const columnLabel = ({ basis }, index) =>
+    "Column " + (index + 1) + (basis ? " · " + labelBases.find(([value]) => value === basis)[1] : "");
+  present("Review nutrition", `<form><label>Food name<input name="name" maxlength="60" required></label>
+    ${multi ? `<label>Column to use<select name="column"><option value="">Choose a column or enter values manually</option>
+      ${columns.map((column, index) => `<option value="${index}">${columnLabel(column, index)}</option>`).join("")}</select></label>` : ""}
+    <label>Values on the label are<select name="basis" required><option value="">Confirm the label basis</option>
+      ${labelBases.map(([value, label]) => `<option value="${value}" ${initial?.basis === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+    <p class="wh-muted">${found ? "Check the numbers against the label before saving." : "No nutrition values could be read reliably. Enter them below or try another photo."}</p>
+    ${nutritionFields(initial?.nutrition)}
+    <div class="wh-pair"><label>Save as one<select name="unit">${units.map((unit) => `<option>${unit}</option>`).join("")}</select></label>
+      <label><span data-quantity-label>Amount in one portion</span><input name="quantity" type="number" min="0.001" max="10000" step="any" required></label></div>
+    <small>For a label serving of two biscuits, enter 0.5 label servings to save one piece.</small>
+    <p class="wh-muted" data-scan-preview aria-live="polite"></p>
+    ${text ? `<details><summary>Text read from the photo</summary><pre class="label-text">${esc(text)}</pre></details>` : ""}
+    <button class="wh-primary">Save food</button><button type="button" data-scan>Scan again</button></form>`,
+  { type: "scan-review", columns });
+  updateScanPreview(get(".wh-dialog form"));
+}
+
+function updateScanPreview(form) {
+  const basis = form.elements.basis.value;
+  const unit = form.elements.unit.value;
+  const labels = { "100g": "Grams", "100ml": "Millilitres", serving: "Label servings", pack: "Packs" };
+  get("[data-quantity-label]").textContent = basis ? labels[basis] + " in one " + unit : "Amount in one " + unit;
+  const quantity = form.elements.quantity.valueAsNumber;
+  const kcal = form.elements.kcal.valueAsNumber;
+  const preview = get("[data-scan-preview]");
+  if (!basis || !Number.isFinite(kcal) || !Number.isFinite(quantity) || quantity <= 0) {
+    preview.textContent = "";
+    return;
+  }
+  const values = scaleNutrition(readNutrition(new FormData(form)), portionFactor(basis, quantity));
+  preview.textContent = "Per " + unit + " · " + nutrients
+    .filter(([key]) => values[key] != null)
+    .map(([key, name, measure]) => fmt(values[key]) + " " + measure + (key === "kcal" ? "" : " " + name.toLowerCase()))
+    .join(" · ");
+}
+
+function applyLabelColumn(form) {
+  const selected = form.elements.column.value;
+  const column = selected === "" ? null : draft.columns[Number(selected)];
+  form.elements.basis.value = column?.basis ?? "";
+  form.elements.quantity.value = "";
+  for (const [key] of nutrients) form.elements[key].value = column?.nutrition[key] ?? "";
+  updateScanPreview(form);
+}
+
 function picker(meal) {
   present("Log food", `<p class="wh-muted">${esc(profileName())} · ${esc(labelDate(day))} · ${meal}</p>
   <div class="wh-list">${state.foods.map((food) => `<button data-food="${esc(food.id)}" data-meal="${meal}"><b>${esc(food.name)}</b>
   <small>${fmt(food.nutrition.kcal)} kcal per ${esc(food.unit)}</small></button>`).join("")}
-  <button data-quick="${meal}">Enter a one-off food</button><button data-new>+ Add to library</button></div>`);
+  <button data-quick="${meal}">Enter a one-off food</button><button data-scan>Scan a label</button><button data-new>+ Add to library</button></div>`);
 }
 
 function entryEditor(meal, entry) {
@@ -219,6 +307,7 @@ root.addEventListener("click", (event) => {
       `<label>Profile ${index + 1}<input name="${id}" maxlength="24" required value="${esc(name)}"></label>`
     ).join("")}<button class="wh-primary">Save names</button></form>`, { type: "profiles" });
   }
+  if (data.scan !== undefined) startScan();
   if (data.new !== undefined || data.editFood) foodEditor(state.foods.find(({ id }) => id === data.editFood));
   if (data.add) picker(data.add);
   if (data.quick) entryEditor(data.quick);
@@ -250,8 +339,17 @@ root.addEventListener("click", (event) => {
 root.addEventListener("input", (event) => {
   if (event.target.matches("[data-search]")) renderLibrary(event.target.value);
   if (dialog.open && draft?.type === "portions") updatePortions();
+  if (dialog.open && draft?.type === "scan-review" && event.target.form) updateScanPreview(event.target.form);
 });
 root.addEventListener("change", (event) => {
+  if (event.target.matches("[data-label-photo]")) scanPhoto(event.target.files?.[0]);
+  if (dialog.open && draft?.type === "scan-review") {
+    if (event.target.name === "column") applyLabelColumn(event.target.form);
+    if (event.target.name === "basis") {
+      event.target.form.elements.quantity.value = "";
+      updateScanPreview(event.target.form);
+    }
+  }
   if (event.target.matches("[data-date]") && event.target.validity.valid && event.target.value) {
     day = event.target.value;
     render();
@@ -274,9 +372,13 @@ root.addEventListener("submit", (event) => {
     save((fresh) => fresh.profiles.forEach((person, index) => { person.name = names[index]; }), "Names saved.");
     return;
   }
-  if (draft.type === "food") {
+  if (draft.type === "food" || draft.type === "scan-review") {
     const existingId = draft.id;
-    const food = { id: existingId ?? id(), name, unit: form.get("unit"), nutrition: readNutrition(form) };
+    const values = readNutrition(form);
+    const nutrition = draft.type === "scan-review"
+      ? scaleNutrition(values, portionFactor(form.get("basis"), Number(form.get("quantity"))))
+      : values;
+    const food = { id: existingId ?? id(), name, unit: form.get("unit"), nutrition };
     save((fresh) => {
       const existing = fresh.foods.find((item) => item.id === existingId);
       if (existing) Object.assign(existing, food);
