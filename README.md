@@ -22,8 +22,15 @@ Check the values for calories, protein, total carbohydrates, and total fat in th
 
 The OCR bundle includes Tesseract.js 6.0.1, Tesseract.js-core 6.0.0 (LSTM and SIMD LSTM browser builds), and English trained data from tessdata_fast 4.1.0. Their licenses are in `vendor/ocr-v1`.
 
-## Next work
+## Offline daily summaries with Gemma
 
-Gemma E2B integration is pending. In a future Gemma adapter, feed a small payload of calculated, active-profile totals into an optional offline runtime. Keep the runtime and its model files outside the app shell precache. Test the PWA path on the Pixel 9a for download, memory, reopen behavior, and airplane-mode latency before committing to it. Preserve the deterministic recap as a fallback.
+Open **Diary → Daily recap → Download Gemma (2 GB)** while on Wi-Fi. The app checks WebGPU and prepares the browser runtime before downloading the pinned Gemma 4 E2B web weights. Keep Wellhouse open during the first download. Once the model is ready, log some food and choose **Summarize my day**. The summary can run without a connection. Use **Remove model** in Daily recap to free the model storage.
+
+Gemma receives computed counts and macro totals for the active profile and day. Food names, profile names, photos, and glucose records are excluded from the prompt. The plain recap remains available. Running the model uses the browser's WebGPU support and available memory, so it may fail on some devices.
+
+The code and model are downloaded as static files. The runtime is cached per app version and the model is stored in the browser's private file system, separate from the food diary's IndexedDB. The Web Locks API prevents simultaneous model operations across Wellhouse Food windows. An interrupted download leaves no usable model and can be retried. No API key, Gallery install, or inference service is needed.
+
+- Runtime source: [LiteRT-LM 0.21.0](https://www.npmjs.com/package/@litert-lm/core/v/0.21.0) and [LiteRT utils 2.6.0](https://www.npmjs.com/package/@litertjs/utils/v/2.6.0). Vendored JavaScript uses relative imports for the utils package. Apache 2.0 license is in `vendor/gemma-v1`.
+- Model: [Gemma 4 E2B web variant](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/blob/c6a1202a829ddd234650c1adaebfa7215c935c8b/gemma-4-E2B-it-web.litertlm), pinned to the upstream revision and verified for expected byte length before committing the download.
 
 For the existing water app’s release behavior and storage safeguards, see [Water logger update design](WATER-UPDATES.md).

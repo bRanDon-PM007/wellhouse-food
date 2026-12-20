@@ -1,0 +1,155 @@
+/**
+ * Copyright 2026 The ODML Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { LiteRtLmError, StatusCode } from './errors.js';
+import { isWebMcpTool, toTool } from './orchestration/webmcp_tool.js';
+/**
+ * Default maximum number of model rounds per turn when automatic tool calling
+ * is enabled, matching the Kotlin, Python, and Swift bindings.
+ */
+export const DEFAULT_RECURRING_TOOL_CALL_LIMIT = 25;
+/**
+ * Error message used when automatic tool calling exceeds the recurring round
+ * limit.
+ */
+export const RECURRING_TOOL_CALL_LIMIT_EXCEEDED_MESSAGE = 'Tool calling exceeded the recurring limit';
+/**
+ * Creates a typed `LiteRtLmError` for exceeding the recurring tool call limit.
+ */
+export function createRecurringToolCallLimitError() {
+    return new LiteRtLmError(RECURRING_TOOL_CALL_LIMIT_EXCEEDED_MESSAGE, StatusCode.RESOURCE_EXHAUSTED);
+}
+/**
+ * Normalizes `ConversationTool` entries (wrapped `FunctionTool`, flat
+ * `FunctionDeclaration`, or `WebMcpTool`, with or without `execute`) into
+ * declaration-only `FunctionTool` objects for the C++ preface and a map of
+ * executable tools keyed by name.
+ */
+export function normalizeTools(tools, requireExecute) {
+    const declarations = [];
+    const executableTools = new Map();
+    const seenNames = new Set();
+    for (const t of tools) {
+        let declaration;
+        let execute;
+        if (isWebMcpTool(t)) {
+            declaration = toTool(t);
+            execute = t.execute;
+        }
+        else if (!('function' in t)) {
+            const { execute: fn, ...decl } = t;
+            declaration = { type: 'function', function: decl };
+            execute = fn;
+        }
+        else {
+            const { execute: fn, ...rest } = t;
+            declaration = rest;
+            execute = fn;
+        }
+        const name = declaration.function.name;
+        if (!name) {
+            throw new Error('Tool must have a name.');
+        }
+        if (requireExecute && typeof execute !== 'function') {
+            throw new Error(`Tool ${name} must have an execute function.`);
+        }
+        if (seenNames.has(name)) {
+            throw new Error(`Duplicate tool name ${name} provided.`);
+        }
+        seenNames.add(name);
+        declarations.push(declaration);
+        if (typeof execute === 'function') {
+            executableTools.set(name, { ...declaration, execute });
+        }
+    }
+    return { declarations, executableTools };
+}
+/**
+ * Executes a batch of model tool calls in parallel, emitting optional progress
+ * events and suppressing late progress updates after cancellation.
+ */
+export class ToolCallBatch {
+    tools;
+    onToolProgress;
+    getNextId;
+    isCancelled = false;
+    constructor(tools, onToolProgress, getNextId = () => 0) {
+        this.tools = tools;
+        this.onToolProgress = onToolProgress;
+        this.getNextId = getNextId;
+    }
+    cancel() {
+        this.isCancelled = true;
+    }
+    async executeAll(toolCalls) {
+        return Promise.all(toolCalls.map(async (tc) => {
+            const tool = this.tools.get(tc.function.name);
+            const callId = this.getNextId();
+            let result;
+            if (this.onToolProgress) {
+                this.onToolProgress({
+                    id: callId,
+                    name: tc.function.name,
+                    arguments: tc.function.arguments,
+                    status: 'started',
+                });
+            }
+            if (!tool) {
+                const errorMsg = `Tool ${tc.function.name} not found.`;
+                result = { error: errorMsg };
+                if (!this.isCancelled && this.onToolProgress) {
+                    this.onToolProgress({
+                        id: callId,
+                        name: tc.function.name,
+                        arguments: tc.function.arguments,
+                        status: 'error',
+                        error: errorMsg,
+                    });
+                }
+            }
+            else {
+                try {
+                    result = await tool.execute(tc.function.arguments);
+                    if (!this.isCancelled && this.onToolProgress) {
+                        this.onToolProgress({
+                            id: callId,
+                            name: tc.function.name,
+                            arguments: tc.function.arguments,
+                            status: 'completed',
+                            result,
+                        });
+                    }
+                }
+                catch (e) {
+                    const errorMsg = String(e);
+                    result = {
+                        error: `Error executing tool ${tc.function.name}: ${errorMsg}`,
+                    };
+                    if (!this.isCancelled && this.onToolProgress) {
+                        this.onToolProgress({
+                            id: callId,
+                            name: tc.function.name,
+                            arguments: tc.function.arguments,
+                            status: 'error',
+                            error: errorMsg,
+                        });
+                    }
+                }
+            }
+            return { type: 'tool_response', name: tc.function.name, response: result };
+        }));
+    }
+}
+//# sourceMappingURL=tool_calling.js.map

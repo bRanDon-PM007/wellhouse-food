@@ -4,6 +4,8 @@ import { nutrients, meals, units, scaleNutrition, totalNutrition, dayKey, timeKe
 import { parseNutritionLabel, portionFactor } from "./label.mjs?v=1";
 import { readLabelPhoto } from "./ocr.mjs?v=1";
 
+import { canRunGemma, gemmaReady, downloadGemma, summarizeWithGemma, removeGemma } from "./gemma.mjs?v=1";
+
 const root = document.querySelector("#wh-food");
 const get = (selector) => root.querySelector(selector);
 const dialog = get("dialog");
@@ -287,6 +289,100 @@ function newLog(food, person, amount, date, time, meal, batchId) {
     nutrition: scaleNutrition(food.nutrition, amount) };
 }
 
+function showDailyRecap() {
+  const entries = entriesFor();
+  const totals = totalNutrition(entries);
+  const incomplete = entries.filter(({ nutrition }) => nutrients.some(([key]) => nutrition[key] == null)).length;
+  const facts = {
+    entries: entries.length,
+    recordedTotals: Object.fromEntries(nutrients.map(([key]) => [key, {
+      amount: Math.round(totals[key].value * 10) / 10,
+      missingEntries: totals[key].missing
+    }])),
+    loggedMealCounts: Object.fromEntries(meals.map((meal) => [meal, entries.filter((entry) => entry.meal === meal).length])),
+    entriesWithIncompleteMacros: incomplete
+  };
+  const recap = entries.length
+    ? `<p>${esc(profileName())} logged ${entries.length} ${entries.length === 1 ? "entry" : "entries"} totaling ${fmt(totals.kcal.value)} kcal.</p>
+       <p class="wh-muted">${incomplete ? incomplete + " entries have incomplete macros." : "All entries have calories, protein, carbs, and fat."}</p>`
+    : "<p>Log a meal or snack to see a recap.</p>";
+  present("Daily recap", recap + `<section class="wh-fields" aria-label="On-device Gemma">
+    <h3>Gemma · Offline summary</h3>
+    <p class="wh-muted" data-gemma-description>Checking model availability…</p>
+    <p data-gemma-result hidden></p>
+    <p data-gemma-status role="status" hidden></p>
+    <div class="wh-actions">
+      <button class="wh-primary" data-gemma-download hidden>Download Gemma (2 GB)</button>
+      <button class="wh-primary" data-gemma-summarize hidden>Summarize my day</button>
+      <button data-gemma-stop hidden>Cancel</button>
+      <button data-gemma-remove hidden>Remove model</button>
+    </div></section>`, { type: "recap", facts, ready: false });
+  refreshGemma(draft);
+}
+
+const recapOpen = (context) => dialog.open && draft === context;
+function recapStatus(message) {
+  const statusNode = get("[data-gemma-status]");
+  statusNode.hidden = !message;
+  statusNode.textContent = message;
+}
+
+async function refreshGemma(context) {
+  try {
+    context.ready = await gemmaReady();
+  } catch {
+    if (recapOpen(context)) recapStatus("Couldn’t read the model storage on this device.");
+  }
+  if (!recapOpen(context)) return;
+  get("[data-gemma-description]").textContent = !canRunGemma()
+    ? "Offline Gemma requires Chrome with WebGPU and local file storage. The regular recap is available above."
+    : context.ready ? "The model is on this device. Diary data stays here."
+    : "Optional one-time download over Wi-Fi. The model generates recaps on this device.";
+  get("[data-gemma-download]").hidden = !canRunGemma() || context.ready;
+  get("[data-gemma-summarize]").hidden = !context.ready || !context.facts.entries;
+  get("[data-gemma-remove]").hidden = !context.ready;
+  get("[data-gemma-stop]").hidden = true;
+}
+
+async function runGemmaAction(action) {
+  const context = draft;
+  if (context?.type !== "recap" || context.operation) return;
+  const operation = new AbortController();
+  context.operation = operation;
+  const statusUpdate = (message) => { if (recapOpen(context)) recapStatus(message); };
+  const result = get("[data-gemma-result]");
+  result.hidden = true;
+  for (const selector of ["download", "summarize", "remove"]) get("[data-gemma-" + selector + "]").hidden = true;
+  get("[data-gemma-stop]").hidden = action === "remove";
+  try {
+    if (action === "download") {
+      statusUpdate("Preparing the download…");
+      await downloadGemma(operation.signal, statusUpdate);
+      statusUpdate("Gemma is ready to use offline.");
+    } else if (action === "summary") {
+      statusUpdate("Starting Gemma…");
+      const summary = await summarizeWithGemma(context.facts, operation.signal, statusUpdate);
+      if (recapOpen(context)) {
+        result.textContent = summary;
+        result.hidden = false;
+        recapStatus("");
+      }
+    } else {
+      await removeGemma();
+      statusUpdate("Model removed. Your diary is unchanged.");
+    }
+  } catch (error) {
+    statusUpdate(operation.signal.aborted ? "Cancelled." : error.message);
+  } finally {
+    context.operation = undefined;
+    if (recapOpen(context)) await refreshGemma(context);
+  }
+}
+
+dialog.addEventListener("close", () => {
+  if (draft?.type === "recap") draft.operation?.abort();
+});
+
 root.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button || !state || saving) return;
@@ -325,15 +421,11 @@ root.addEventListener("click", (event) => {
     const log = newLog(food, profileId, 1, dayKey(), timeKey(), "Snacks", id());
     save((fresh) => fresh.entries.push(log), "Logged one " + food.unit + " for " + profileName() + ".");
   }
-  if (data.summary !== undefined) {
-    const entries = entriesFor();
-    const totals = totalNutrition(entries);
-    const incomplete = entries.filter(({ nutrition }) => nutrients.some(([key]) => nutrition[key] == null)).length;
-    present("Daily recap", entries.length ?
-      `<p>${esc(profileName())} logged ${entries.length} ${entries.length === 1 ? "entry" : "entries"} totaling ${fmt(totals.kcal.value)} kcal.</p>
-       <p class="wh-muted">${incomplete ? incomplete + " entries have incomplete macros." : "All entries have calories, protein, carbs, and fat."}</p>`
-      : "<p>Log a meal or snack to see a recap.</p>");
-  }
+  if (data.summary !== undefined) showDailyRecap();
+  if (data.gemmaDownload !== undefined) runGemmaAction("download");
+  if (data.gemmaSummarize !== undefined) runGemmaAction("summary");
+  if (data.gemmaStop !== undefined) draft?.operation?.abort();
+  if (data.gemmaRemove !== undefined) runGemmaAction("remove");
 });
 
 root.addEventListener("input", (event) => {

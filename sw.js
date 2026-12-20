@@ -1,12 +1,14 @@
 const prefix = "wellhouse-food-shell-";
-const cacheName = prefix + "3";
+const cacheName = prefix + "4";
+const gemmaCache = "wellhouse-food-gemma-runtime-v1";
+const gemmaRuntimeUrl = new URL("./vendor/gemma-v1/", self.registration.scope).href;
 const scannerCache = "wellhouse-food-ocr-v1";
 const scannerUrl = new URL("./vendor/ocr-v1/", self.registration.scope).href;
 const isScannerAsset = (request) => request.url.startsWith(scannerUrl);
 const files = [
-  "./", "./index.html", "./src/app.mjs?v=2", "./src/storage.mjs?v=1",
-  "./src/nutrition.mjs?v=1", "./src/style.css?v=2", "./manifest.webmanifest",
-  "./src/ocr.mjs?v=1", "./src/label.mjs?v=1",
+  "./", "./index.html", "./src/app.mjs?v=3", "./src/storage.mjs?v=1",
+  "./src/nutrition.mjs?v=1", "./src/style.css?v=3", "./manifest.webmanifest",
+  "./src/ocr.mjs?v=1", "./src/label.mjs?v=1", "./src/gemma.mjs?v=1", "./src/gemma-worker.mjs?v=1",
   "./assets/food-icon-192.png", "./assets/food-icon-512.png"
 ];
 self.addEventListener("install", (event) => {
@@ -37,12 +39,16 @@ self.addEventListener("activate", (event) => {
     await self.clients.claim();
   })());
 });
+self.addEventListener("message", (event) => {
+  if (event.data === "wellhouse-food-gemma-v1") event.ports[0]?.postMessage("ready");
+});
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET" || !request.url.startsWith(self.registration.scope)) return;
   event.respondWith((async () => {
     const scannerAsset = isScannerAsset(request);
-    const cache = await caches.open(scannerAsset ? scannerCache : cacheName);
+    const gemmaAsset = request.url.startsWith(gemmaRuntimeUrl);
+    const cache = await caches.open(scannerAsset ? scannerCache : gemmaAsset ? gemmaCache : cacheName);
     if (request.mode === "navigate") {
       return fetch(request).catch(() => cache.match("./index.html"));
     }
@@ -50,7 +56,7 @@ self.addEventListener("fetch", (event) => {
       || (scannerAsset && await caches.match(request, { cacheName: prefix + "2" }));
     if (cached) return cached;
     const response = await fetch(request);
-    if (response.ok && scannerAsset) {
+    if (response.ok && (scannerAsset || gemmaAsset)) {
       try { await cache.put(request, response.clone()); } catch { /* Scanning still works online. */ }
     }
     return response;

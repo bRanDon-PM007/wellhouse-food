@@ -72,3 +72,6 @@ body{margin:0;padding:clamp(7px,3vw,24px);background:#0f0d15}
 #wh-food .wh-actions{display:flex;gap:6px;flex-wrap:wrap}
 #wh-food .label-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 #wh-food input[type=file]{height:auto;min-height:42px;font-size:13px}
+
+#wh-food .wh-dialog h3{font-size:15px;margin:0}
+#wh-food [data-gemma-result]{background:#2d2240;border-radius:10px;padding:10px;overflow-wrap:anywhere}
