@@ -6,6 +6,8 @@ import { readLabelPhoto } from "./ocr.mjs?v=1";
 
 import { canRunGemma, gemmaReady, downloadGemma, summarizeWithGemma, removeGemma } from "./gemma.mjs?v=1";
 
+import { starterFoods } from "./starter-foods.mjs?v=1";
+
 const root = document.querySelector("#wh-food");
 const get = (selector) => root.querySelector(selector);
 const dialog = get("dialog");
@@ -44,12 +46,31 @@ function renderMeals(entries) {
   }).join("");
 }
 
+function foodById(id) {
+  return state.foods.find((food) => food.id === id) ?? starterFoods.find((food) => food.id === id);
+}
+
+function matchingFoods(term = "") {
+  const savedIds = new Set(state.foods.map((food) => food.id));
+  const unedited = starterFoods.filter((food) => !savedIds.has(food.id));
+  const words = term.toLowerCase().trim().split(/\s+/);
+  return [...state.foods, ...unedited].filter((food) => {
+    const searchable = (food.name + " " + (food.aliases ?? "")).toLowerCase();
+    return words.every((word) => searchable.includes(word));
+  });
+}
+
+function foodBasis(food) {
+  return fmt(food.nutrition.kcal) + " kcal per " + esc(food.unit) +
+    (food.grams ? " · " + food.grams + " g reference" : "");
+}
+
 function renderLibrary(term = "") {
-  const foods = state.foods.filter((food) => food.name.toLowerCase().includes(term.trim().toLowerCase()));
+  const foods = matchingFoods(term);
   get(".wh-list").innerHTML = foods.length ? foods.map((food) =>
-    `<div class="wh-row"><button data-food="${esc(food.id)}"><b>${esc(food.name)}</b><small>${fmt(food.nutrition.kcal)} kcal per ${esc(food.unit)}</small></button>
+    `<div class="wh-row"><button data-food="${esc(food.id)}"><b>${esc(food.name)}</b><small>${foodBasis(food)}</small></button>
     <button data-edit-food="${esc(food.id)}" aria-label="Edit ${esc(food.name)}">Edit</button></div>`
-  ).join("") : '<p class="wh-muted">No matching foods. Add a food to get started.</p>';
+  ).join("") : '<p class="wh-muted">No matches. Scan a label or add a food.</p>';
 }
 
 function render() {
@@ -63,7 +84,7 @@ function render() {
   const main = get(".wh-main");
   if (page === "library") {
     main.innerHTML = heading("Food library", "Shared by your household", '<div class="wh-actions"><button class="wh-primary" data-scan>Scan label</button><button data-new>+ Add food</button></div>') +
-      '<div class="wh-panel"><label>Search saved foods<input type="search" data-search></label><div class="wh-list"></div></div>';
+      '<div class="wh-panel"><label>Search foods<input type="search" data-search></label><p class="wh-muted wh-catalog-note">Starter foods use USDA reference portions. Edit an estimate to match your recipe.</p><div class="wh-list"></div></div>';
     renderLibrary();
     return;
   }
@@ -76,7 +97,7 @@ function render() {
   const totals = totalNutrition(entries);
   const recent = [...new Set(state.entries.filter((entry) => entry.profileId === profileId)
     .slice().reverse().map((entry) => entry.foodId))].filter(Boolean).slice(0, 3)
-    .map((foodId) => state.foods.find((food) => food.id === foodId)).filter(Boolean);
+    .map(foodById).filter(Boolean);
   main.innerHTML = heading("Food diary", labelDate(day) + " · " + profileName(), '<button class="wh-primary" data-add="Snacks">+ Log food</button>') +
     `<div class="wh-grid"><div class="wh-panel wh-summary"><h2>Calories logged</h2>
     <p class="wh-total">${fmt(totals.kcal.value)} <span class="wh-unit">kcal</span></p>
@@ -206,9 +227,18 @@ function applyLabelColumn(form) {
 
 function picker(meal) {
   present("Log food", `<p class="wh-muted">${esc(profileName())} · ${esc(labelDate(day))} · ${meal}</p>
-  <div class="wh-list">${state.foods.map((food) => `<button data-food="${esc(food.id)}" data-meal="${meal}"><b>${esc(food.name)}</b>
-  <small>${fmt(food.nutrition.kcal)} kcal per ${esc(food.unit)}</small></button>`).join("")}
-  <button data-quick="${meal}">Enter a one-off food</button><button data-scan>Scan a label</button><button data-new>+ Add to library</button></div>`);
+  <div class="wh-fields"><label>Search foods<input type="search" data-picker-search></label>
+  <div class="wh-list" data-picker-foods></div>
+  <button data-quick="${meal}">Enter a one-off food</button>
+  <button data-scan>Scan a label</button><button data-new>+ Add to library</button></div>`, { type: "picker", meal });
+  renderPickerFoods();
+}
+
+function renderPickerFoods(term = "") {
+  const foods = matchingFoods(term);
+  get("[data-picker-foods]").innerHTML = foods.length ? foods.map((food) =>
+    `<button data-food="${esc(food.id)}" data-meal="${draft.meal}"><b>${esc(food.name)}</b>
+    <small>${foodBasis(food)}</small></button>`).join("") : '<p class="wh-muted">No matching foods.</p>';
 }
 
 function entryEditor(meal, entry) {
@@ -222,7 +252,8 @@ function entryEditor(meal, entry) {
 }
 
 function portions(food, meal) {
-  present(food.name, `<p class="wh-muted">${fmt(food.nutrition.kcal)} kcal per ${esc(food.unit)}</p><form>
+  present(food.name, `<p class="wh-muted">${foodBasis(food)}.
+    ${food.fdcId ? `<a href="https://fdc.nal.usda.gov/food-details/${food.fdcId}/nutrients" target="_blank" rel="noopener noreferrer">USDA estimate</a>` : ""}</p><form>
     ${entryDetails(meal, day, timeKey())}
     <div class="wh-fields">${state.profiles.map((person) => {
       const checked = person.id === profileId;
@@ -404,10 +435,10 @@ root.addEventListener("click", (event) => {
     ).join("")}<button class="wh-primary">Save names</button></form>`, { type: "profiles" });
   }
   if (data.scan !== undefined) startScan();
-  if (data.new !== undefined || data.editFood) foodEditor(state.foods.find(({ id }) => id === data.editFood));
+  if (data.new !== undefined || data.editFood) foodEditor(foodById(data.editFood));
   if (data.add) picker(data.add);
   if (data.quick) entryEditor(data.quick);
-  if (data.food) portions(state.foods.find(({ id }) => id === data.food), data.meal || "Snacks");
+  if (data.food) portions(foodById(data.food), data.meal || "Snacks");
   if (data.entry) {
     const entry = state.entries.find(({ id }) => id === data.entry);
     entryEditor(entry.meal, entry);
@@ -417,7 +448,7 @@ root.addEventListener("click", (event) => {
     save((fresh) => { fresh.entries = fresh.entries.filter(({ id }) => id !== entryId); }, "Entry deleted.");
   }
   if (data.repeat) {
-    const food = state.foods.find(({ id }) => id === data.repeat);
+    const food = foodById(data.repeat);
     const log = newLog(food, profileId, 1, dayKey(), timeKey(), "Snacks", id());
     save((fresh) => fresh.entries.push(log), "Logged one " + food.unit + " for " + profileName() + ".");
   }
@@ -430,6 +461,7 @@ root.addEventListener("click", (event) => {
 
 root.addEventListener("input", (event) => {
   if (event.target.matches("[data-search]")) renderLibrary(event.target.value);
+  if (event.target.matches("[data-picker-search]") && draft?.type === "picker") renderPickerFoods(event.target.value);
   if (dialog.open && draft?.type === "portions") updatePortions();
   if (dialog.open && draft?.type === "scan-review" && event.target.form) updateScanPreview(event.target.form);
 });

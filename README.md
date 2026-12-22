@@ -1,6 +1,6 @@
 # Wellhouse Food
 
-This is the initial working v2 build. It starts with four empty profiles. The household shares a food library while each person has a separate timestamped diary. Foods can be saved per katori, plate, piece, or serving. The diary can log different amounts for several people in one action. Recents offers one-tap repeat logging into Snacks. History supports past-day selection, edits, and individual deletion. A basic daily recap is calculated locally.
+This is the initial working v2 build. It starts with four profiles and a starter food catalog. The household shares a food library while each person has a separate timestamped diary. Foods can be saved per katori, plate, piece, or serving. The diary can log different amounts for several people in one action. Recents offers one-tap repeat logging into Snacks. History supports past-day selection, edits, and individual deletion. A basic daily recap is calculated locally.
 
 ## Preview on this Mac
 
@@ -13,6 +13,10 @@ python3 -m http.server 8766 --bind 127.0.0.1
 Open [Wellhouse Food on localhost](http://127.0.0.1:8766/) in Chrome. Keep using the same address to see existing test data. Browser modules and offline installation use a local server or HTTPS.
 
 Food has a dedicated IndexedDB database, manifest ID, and cache prefix. Deployment should use a separate path or origin with a dedicated service worker scope. The water logger keeps its existing deployment.
+
+## Starter food catalog
+
+The Library and Log food picker include 21 entries derived from [USDA FoodData Central’s FNDDS 2021–2023 survey foods](https://fdc.nal.usda.gov/download-datasets/) (CC0). The catalog contains the source food IDs and original reference nutrients per 100 g. Piece sizes follow the dataset reference portions. Wellhouse assumes 150 g per katori and 200 g for a plate of biryani. Those are logging references, and household recipes and portion weights vary. Editing a starter food saves a household version under the same ID so future logs use your values. Historical entries keep their original recorded nutrition.
 
 ## Scan a nutrition label
 
