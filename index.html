@@ -7,14 +7,14 @@
 <title>Wellhouse Food</title>
 <link rel="icon" href="./assets/food-icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="stylesheet" href="./src/style.css?v=5">
-<script type="module" src="./src/app.mjs?v=5"></script>
+<link rel="stylesheet" href="./src/style.css?v=6">
+<script type="module" src="./src/app.mjs?v=6"></script>
 </head>
 <body>
 <div id="wh-food">
   <div class="wh-app">
-    <header><strong>Wellhouse<span>.</span> Food</strong><nav aria-label="Food navigation"><button data-page="diary">Diary</button><button data-page="library">Library</button><button data-page="history">History</button></nav></header>
-    <div class="wh-house"><div class="wh-row"><small>YOUR HOUSEHOLD</small><button data-profiles>Edit names</button></div><div class="wh-profiles" role="group" aria-label="Choose a profile"></div></div>
+    <header><strong class="wh-brand"><img src="./assets/food-icon-192.png" width="38" height="38" alt="">Food</strong><nav aria-label="Food navigation"><button data-page="diary">Diary</button><button data-page="library">Library</button><button data-page="history">History</button></nav></header>
+    <div class="wh-house"><div class="wh-row"><small>YOUR HOUSEHOLD</small><button class="wh-profile-edit" data-profiles aria-label="Edit profile names" title="Edit profile names"><span aria-hidden="true">✎</span></button></div><div class="wh-profiles" role="group" aria-label="Choose a profile"></div></div>
     <main class="wh-main"><p>Opening your food diary…</p></main>
     <p class="wh-status" role="status"></p>
     <footer><span>Stored on this device</span><button id="install" hidden>Install app</button></footer>

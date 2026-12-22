@@ -1,15 +1,15 @@
 const prefix = "wellhouse-food-shell-";
-const cacheName = prefix + "6";
+const cacheName = prefix + "7";
 const gemmaCache = "wellhouse-food-gemma-runtime-v1";
 const gemmaRuntimeUrl = new URL("./vendor/gemma-v1/", self.registration.scope).href;
 const scannerCache = "wellhouse-food-ocr-v1";
 const scannerUrl = new URL("./vendor/ocr-v1/", self.registration.scope).href;
 const isScannerAsset = (request) => request.url.startsWith(scannerUrl);
 const files = [
-  "./", "./index.html", "./src/app.mjs?v=5", "./src/storage.mjs?v=2",
-  "./src/nutrition.mjs?v=1", "./src/style.css?v=5", "./manifest.webmanifest",
+  "./", "./index.html", "./src/app.mjs?v=6", "./src/storage.mjs?v=2",
+  "./src/nutrition.mjs?v=1", "./src/style.css?v=6", "./manifest.webmanifest",
   "./src/ocr.mjs?v=1", "./src/label.mjs?v=1", "./src/gemma.mjs?v=1", "./src/gemma-worker.mjs?v=1", "./src/starter-foods.mjs?v=1",
-  "./src/indb.mjs?v=1", "./vendor/indb-v1/xlsx.mjs",
+  "./src/indb.mjs?v=1", "./src/history.mjs?v=1", "./vendor/indb-v1/xlsx.mjs",
   "./assets/food-icon-192.png", "./assets/food-icon-512.png"
 ];
 self.addEventListener("install", (event) => {

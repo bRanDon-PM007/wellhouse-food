@@ -10,6 +10,8 @@ import { starterFoods } from "./starter-foods.mjs?v=1";
 
 import { readIndbWorkbook, workbookUrl, databankUrl } from "./indb.mjs?v=1";
 
+import { shiftDay, dailyCalories, chartRange, chartDays } from "./history.mjs?v=1";
+
 const root = document.querySelector("#wh-food");
 const get = (selector) => root.querySelector(selector);
 const dialog = get("dialog");
@@ -18,9 +20,11 @@ const fmt = (value) => value == null ? "—" : number.format(value);
 const esc = (value) => String(value).replace(/[&<>"']/g, (character) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 })[character]);
-const labelDate = (day) => day === dayKey() ? "Today" :
-  new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" })
-    .format(new Date(day + "T12:00"));
+const historyDateFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const chartDateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const dateAtNoon = (date) => new Date(date + "T12:00");
+const historyDate = (date) => historyDateFormat.format(dateAtNoon(date));
+const labelDate = (date) => date === dayKey() ? "Today" : historyDate(date);
 const id = () => crypto.randomUUID();
 let state;
 let indbFoods = [];
@@ -30,6 +34,8 @@ let page = "diary";
 let saving = false;
 let draft;
 let installPrompt;
+let timeline;
+let dateSwipe;
 
 const profileName = (profile = profileId) => state.profiles.find((person) => person.id === profile).name;
 const entriesFor = (profile = profileId, date = day) => state.entries
@@ -93,7 +99,7 @@ function render() {
   });
   const main = get(".wh-main");
   if (page === "library") {
-    main.innerHTML = heading("Food library", "Shared by your household", '<div class="wh-actions"><button class="wh-primary" data-scan>Scan label</button><button data-new>+ Add food</button></div>') +
+    main.innerHTML = heading("Food library", "Shared by your household", '<div class="wh-actions"><button class="wh-primary" data-scan>Scan label</button><button data-new>Add New Food</button></div>') +
       `<div class="wh-panel"><label>Search foods<input type="search" data-search></label>
       <div class="wh-row wh-catalog-note"><small>${indbFoods.length ? fmt(indbFoods.length) + " INDB dishes on this device" : "Add more Indian home dishes"}</small>
         <button data-indb>Import Indian foods</button></div><div class="wh-list"></div></div>`;
@@ -102,8 +108,7 @@ function render() {
   }
   const entries = entriesFor();
   if (page === "history") {
-    main.innerHTML = heading("History", profileName(), `<label>Log date<input type="date" data-date value="${day}" max="${dayKey()}"></label>`) +
-      `<div class="wh-panel"><p>${esc(labelDate(day))} · ${fmt(totalNutrition(entries).kcal.value)} kcal</p>${renderMeals(entries)}</div>`;
+    renderHistory(main);
     return;
   }
   const totals = totalNutrition(entries);
@@ -114,7 +119,7 @@ function render() {
       const unit = recentEntries.find((entry) => entry.foodId === id)?.unit;
       return food ? portionFor(food, unit) : null;
     }).filter(Boolean);
-  main.innerHTML = heading("Food diary", labelDate(day) + " · " + profileName(), '<button class="wh-primary" data-add="Snacks">+ Log food</button>') +
+  main.innerHTML = heading("Food diary", labelDate(day) + " · " + profileName()) +
     `<div class="wh-grid"><div class="wh-panel wh-summary"><h2>Calories logged</h2>
     <p class="wh-total">${fmt(totals.kcal.value)} <span class="wh-unit">kcal</span></p>
     <div class="wh-macros">${nutrients.slice(1).map(([key, name]) => {
@@ -125,6 +130,112 @@ function render() {
     <div class="wh-quick">${recent.map((food) => `<button data-repeat="${esc(food.id)}" data-repeat-unit="${esc(food.unit)}">+1 ${esc(food.unit)} · ${esc(food.name)}<small> · Snacks</small></button>`).join("")}
     <button data-summary>Daily recap</button></div></div><div class="wh-panel">${renderMeals(entries)}</div></div>`;
 }
+
+function renderHistory(main) {
+  main.innerHTML = heading("History", profileName()) +
+    `<div class="wh-history">
+      <section class="wh-panel wh-history-date" data-swipe-date aria-label="Food log date">
+        <button type="button" data-day-step="-1" aria-label="Previous day">‹</button>
+        <div class="wh-history-day" aria-live="polite"><h2 data-history-date></h2><p data-history-total></p></div>
+        <button type="button" data-day-step="1" aria-label="Next day">›</button>
+        <label class="wh-calendar"><span aria-hidden="true">▦</span><input type="date" data-date aria-label="Choose log date"></label>
+      </section>
+      <section class="wh-panel wh-history-chart" aria-labelledby="wh-calories-by-day">
+        <h2 id="wh-calories-by-day">Calories by day</h2>
+        <div class="wh-chart-scroll" data-history-chart role="group" aria-label="Scrollable daily calorie bars"></div>
+      </section>
+      <div class="wh-panel" data-history-meals></div>
+    </div>`;
+  timeline = chartRange(day, dayKey());
+  const chart = get("[data-history-chart]");
+  chart.addEventListener("scroll", extendHistoryChart, { passive: true });
+  updateHistory();
+}
+
+function updateHistory() {
+  const today = dayKey();
+  const entries = entriesFor();
+  get("[data-history-date]").textContent = historyDate(day);
+  get("[data-history-total]").textContent = entries.length
+    ? fmt(totalNutrition(entries).kcal.value) + " kcal logged" : "No food logged";
+  get("[data-day-step='1']").disabled = day >= today;
+  const input = get("[data-date]");
+  input.max = today;
+  input.value = day;
+  get("[data-history-meals]").innerHTML = renderMeals(entries);
+  if (!timeline || day < timeline.start || day > timeline.end || timeline.end > today) {
+    timeline = chartRange(day, today);
+  }
+  const focusedBar = document.activeElement?.hasAttribute("data-chart-day");
+  drawHistoryChart();
+  const selected = get("[data-chart-day][aria-pressed='true']");
+  if (selected) {
+    const chart = get("[data-history-chart]");
+    const chartBounds = chart.getBoundingClientRect(), barBounds = selected.getBoundingClientRect();
+    if (barBounds.left < chartBounds.left || barBounds.right > chartBounds.right) {
+      chart.scrollLeft += barBounds.left - chartBounds.left - (chart.clientWidth - barBounds.width) / 2;
+    }
+    if (focusedBar) selected.focus({ preventScroll: true });
+  }
+}
+
+function drawHistoryChart(calories = dailyCalories(state.entries, profileId)) {
+  const chart = get("[data-history-chart]");
+  const bars = chartDays(timeline, calories);
+  const max = Math.max(1, ...bars.map(({ value }) => value));
+  chart.innerHTML = bars.map(({ day: date, value, logged }) => {
+    const accessible = historyDate(date) + (logged ? ", " + fmt(value) + " kcal" : ", no food logged");
+    return `<button type="button" class="wh-chart-bar" data-chart-day="${date}" aria-pressed="${date === day}" aria-label="${esc(accessible)}">
+      <span class="wh-chart-number" aria-hidden="true">${logged ? fmt(value) : "—"}</span>
+      <span class="wh-chart-track" aria-hidden="true">${logged ? `<span class="wh-chart-fill" style="height:${Math.max(3, value / max * 100)}%"></span>` : ""}</span>
+      <span class="wh-chart-date" aria-hidden="true">${esc(chartDateFormat.format(dateAtNoon(date)))}</span>
+    </button>`;
+  }).join("");
+}
+
+function extendHistoryChart(event) {
+  const chart = event.currentTarget;
+  const left = chart.scrollLeft;
+  const width = chart.scrollWidth;
+  const atLeft = left <= 2, atRight = width - chart.clientWidth - left <= 2;
+  if (!atLeft && !atRight) return;
+  const today = dayKey();
+  const calories = dailyCalories(state.entries, profileId);
+  const earliest = [...calories.keys(), shiftDay(today, -27)].sort()[0];
+  if (atLeft && timeline.start > earliest) {
+    timeline.start = [earliest, shiftDay(timeline.start, -14)].sort()[1];
+    drawHistoryChart(calories);
+    chart.scrollLeft = left + chart.scrollWidth - width;
+  } else if (atRight && timeline.end < today) {
+    timeline.end = [today, shiftDay(timeline.end, 14)].sort()[0];
+    drawHistoryChart(calories);
+    chart.scrollLeft = left;
+  }
+}
+
+function showHistoryDay(candidate) {
+  if (page !== "history" || candidate > dayKey() || candidate === day) return;
+  day = candidate;
+  updateHistory();
+}
+
+root.addEventListener("pointerdown", (event) => {
+  const card = event.target.closest("[data-swipe-date]");
+  if (!card || event.target.closest("button, label, input") || event.pointerType === "mouse" || !event.isPrimary) return;
+  dateSwipe = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
+  card.setPointerCapture(event.pointerId);
+});
+root.addEventListener("pointerup", (event) => {
+  if (dateSwipe?.pointer !== event.pointerId) return;
+  const dx = event.clientX - dateSwipe.x, dy = event.clientY - dateSwipe.y;
+  dateSwipe = undefined;
+  if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+    showHistoryDay(shiftDay(day, dx < 0 ? -1 : 1));
+  }
+});
+root.addEventListener("pointercancel", (event) => {
+  if (dateSwipe?.pointer === event.pointerId) dateSwipe = undefined;
+});
 
 function present(title, body, nextDraft) {
   draft = nextDraft;
@@ -279,7 +390,7 @@ function picker(meal) {
   <div class="wh-fields"><label>Search foods<input type="search" data-picker-search></label>
   <div class="wh-list" data-picker-foods></div>
   <button data-quick="${meal}">Enter a one-off food</button>
-  <button data-scan>Scan a label</button><button data-new>+ Add to library</button></div>`, { type: "picker", meal });
+  <button data-scan>Scan a label</button><button data-new>+ Add New to Library</button></div>`, { type: "picker", meal });
   renderPickerFoods();
 }
 
@@ -469,6 +580,9 @@ dialog.addEventListener("close", () => {
 });
 
 root.addEventListener("click", (event) => {
+  if (event.target.matches("[data-date]") && typeof event.target.showPicker === "function") {
+    try { event.target.showPicker(); } catch { /* Native input remains available. */ }
+  }
   const button = event.target.closest("button");
   if (!button || !state || saving) return;
   const data = button.dataset;
@@ -488,6 +602,8 @@ root.addEventListener("click", (event) => {
       `<label>Profile ${index + 1}<input name="${id}" maxlength="24" required value="${esc(name)}"></label>`
     ).join("")}<button class="wh-primary">Save names</button></form>`, { type: "profiles" });
   }
+  if (data.dayStep) showHistoryDay(shiftDay(day, Number(data.dayStep)));
+  if (data.chartDay) showHistoryDay(data.chartDay);
   if (data.scan !== undefined) startScan();
   if (data.indb !== undefined) showIndbImport();
   if (data.new !== undefined || data.editFood) foodEditor(foodById(data.editFood));
@@ -531,8 +647,7 @@ root.addEventListener("change", (event) => {
     }
   }
   if (event.target.matches("[data-date]") && event.target.validity.valid && event.target.value) {
-    day = event.target.value;
-    render();
+    showHistoryDay(event.target.value);
   }
 });
 root.addEventListener("submit", (event) => {

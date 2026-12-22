@@ -43,9 +43,6 @@
 #wh-food .wh-list{display:grid;gap:7px;margin-top:8px}
 #wh-food .wh-list button{text-align:left}
 #wh-food .wh-list small{display:block}
-#wh-food .wh-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:12px 0}
-#wh-food .wh-days button{padding:5px 1px;min-width:0;font-size:11px}
-#wh-food .wh-days b{display:block;font-size:12px}
 #wh-food footer,#wh-food .wh-status{font-size:11px;margin-top:10px}
 #wh-food .wh-status:empty{display:none}
 #wh-food dialog{width:min(480px,calc(100% - 24px));max-height:90%;overflow:auto;background:#211a2e;color:#f7f4ff;border:1px solid #695785;border-radius:17px;padding:14px}
@@ -82,3 +79,30 @@ body{margin:0;padding:clamp(7px,3vw,24px);background:#0f0d15}
 
 #wh-food .wh-list .wh-row>button:first-child{overflow-wrap:anywhere}
 #wh-food .wh-catalog-note>button{flex:none}
+
+#wh-food .wh-brand{display:flex;align-items:center;gap:8px;white-space:nowrap}
+#wh-food .wh-brand img{width:38px;height:38px;border-radius:10px;border:1px solid #514268}
+#wh-food .wh-profile-edit{width:44px;min-height:44px;display:grid;place-items:center;padding:0;border-color:transparent;background:transparent;color:#d0b8ff;font-size:21px}
+#wh-food .wh-profile-edit:hover{background:#302540;border-color:var(--line)}
+#wh-food .wh-history{display:grid;gap:11px}
+#wh-food .wh-history-date{display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto auto;gap:7px;touch-action:pan-y pinch-zoom}
+#wh-food .wh-history-date button,#wh-food .wh-calendar{width:40px;min-height:44px;padding:0;display:grid;place-items:center;font-size:22px}
+#wh-food .wh-history-date button:disabled{opacity:.34;cursor:default}
+#wh-food .wh-history-day{text-align:center;min-width:0;user-select:none}
+#wh-food .wh-history-day p{color:var(--dim);font-size:12px;margin-top:3px;font-variant-numeric:tabular-nums}
+#wh-food .wh-calendar{position:relative;border:1px solid var(--line);border-radius:10px;background:#251d33;color:#d9c4ff}
+#wh-food .wh-calendar:focus-within{outline:2px solid #ceb9ff;outline-offset:2px}
+#wh-food .wh-calendar input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#wh-food .wh-history-chart{padding-bottom:9px}
+#wh-food .wh-chart-scroll{display:flex;gap:5px;overflow-x:auto;overscroll-behavior-x:contain;padding:8px 3px 7px;scrollbar-width:thin;scrollbar-color:#604d7c transparent}
+#wh-food .wh-chart-bar{flex:0 0 48px;display:grid;grid-template-rows:17px 78px 18px;justify-items:center;align-items:center;gap:3px;padding:5px 1px;background:transparent;border-color:transparent}
+#wh-food .wh-chart-bar[aria-pressed=true]{background:#3c2c55;border-color:#a386d0}
+#wh-food .wh-chart-track{width:15px;height:100%;border-radius:6px;background:#a68ad21a;display:flex;align-items:flex-end;overflow:hidden}
+#wh-food .wh-chart-fill{display:block;width:100%;border-radius:6px;background:linear-gradient(180deg,#d0b4ff,#7b56b3)}
+#wh-food .wh-chart-bar[aria-pressed=true] .wh-chart-fill{background:linear-gradient(180deg,#f4deff,#a286e5)}
+#wh-food .wh-chart-number,#wh-food .wh-chart-date{font-size:10px;color:#e0d2ee;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:380px){
+  #wh-food .wh-history-date{gap:5px}
+  #wh-food .wh-history-date button,#wh-food .wh-calendar{width:35px}
+  #wh-food .wh-history-day h2{font-size:15px}
+}
