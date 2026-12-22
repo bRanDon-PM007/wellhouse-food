@@ -79,3 +79,6 @@ body{margin:0;padding:clamp(7px,3vw,24px);background:#0f0d15}
 #wh-food .wh-catalog-note{margin-top:8px}
 #wh-food .wh-dialog a{color:#e0ccff}
 #wh-food [data-picker-foods]{max-height:min(280px,36dvh);overflow:auto;margin-top:0}
+
+#wh-food .wh-list .wh-row>button:first-child{overflow-wrap:anywhere}
+#wh-food .wh-catalog-note>button{flex:none}

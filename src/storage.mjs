@@ -57,3 +57,14 @@ export async function accessHousehold(update) {
     transaction.onabort = () => reject(failure ?? transaction.error ?? new Error("The storage operation was interrupted."));
   });
 }
+
+export async function accessIndbCatalog(foods) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction("household", foods ? "readwrite" : "readonly");
+    const store = transaction.objectStore("household");
+    const request = foods ? store.put(foods, "indb-catalog") : store.get("indb-catalog");
+    transaction.oncomplete = () => resolve(foods ?? request.result ?? []);
+    transaction.onabort = () => reject(transaction.error ?? new Error("The Indian food import was interrupted."));
+  });
+}

@@ -18,6 +18,14 @@ Food has a dedicated IndexedDB database, manifest ID, and cache prefix. Deployme
 
 The Library and Log food picker include 21 entries derived from [USDA FoodData Central’s FNDDS 2021–2023 survey foods](https://fdc.nal.usda.gov/download-datasets/) (CC0). The catalog contains the source food IDs and original reference nutrients per 100 g. Piece sizes follow the dataset reference portions. Wellhouse assumes 150 g per katori and 200 g for a plate of biryani. Those are logging references, and household recipes and portion weights vary. Editing a starter food saves a household version under the same ID so future logs use your values. Historical entries keep their original recorded nutrition.
 
+## Import the Indian Nutrient Databank
+
+Open **Library → Import Indian foods**. Download the official Anuvaad workbook from the dialog, then choose that .xlsx file. Wellhouse imports up to the 1,014 recipe rows of the November 2024 release into this device's browser storage. The public app ships the reader, and obtains recipe numbers only from your selected workbook. Reimporting replaces only the imported catalog. Your own foods, edits, and earlier logs remain available.
+
+Katori and plate values use the INDB per-100-g figures scaled to a 150 g or 200 g reference. A piece uses the published serving figure when the workbook identifies a single item such as a roti, idli, or dosa. Other individually defined servings show the original unit where practical. These values describe reference recipes, and home recipes and portions can differ. You can edit an entry for future logging.
+
+Source: [Anuvaad Indian Nutrient Databank](https://www.anuvaad.org.in/indian-nutrient-databank/). Workbook reading is handled locally with SheetJS Community Edition 0.20.3. Its license is in `vendor/indb-v1`.
+
 ## Scan a nutrition label
 
 Open **Library → Scan label** and take or choose a clear photo of an English-language nutrition table. The first scan downloads the text reader and its language data. Scanning runs locally and the photo stays in memory until the scan finishes. Wellhouse can reuse cached scanner files offline after the first successful scan.

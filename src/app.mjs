@@ -1,4 +1,4 @@
-import { accessHousehold } from "./storage.mjs?v=1";
+import { accessHousehold, accessIndbCatalog } from "./storage.mjs?v=2";
 import { nutrients, meals, units, scaleNutrition, totalNutrition, dayKey, timeKey } from "./nutrition.mjs?v=1";
 
 import { parseNutritionLabel, portionFactor } from "./label.mjs?v=1";
@@ -7,6 +7,8 @@ import { readLabelPhoto } from "./ocr.mjs?v=1";
 import { canRunGemma, gemmaReady, downloadGemma, summarizeWithGemma, removeGemma } from "./gemma.mjs?v=1";
 
 import { starterFoods } from "./starter-foods.mjs?v=1";
+
+import { readIndbWorkbook, workbookUrl, databankUrl } from "./indb.mjs?v=1";
 
 const root = document.querySelector("#wh-food");
 const get = (selector) => root.querySelector(selector);
@@ -21,6 +23,7 @@ const labelDate = (day) => day === dayKey() ? "Today" :
     .format(new Date(day + "T12:00"));
 const id = () => crypto.randomUUID();
 let state;
+let indbFoods = [];
 let profileId = "profile-1";
 let day = dayKey();
 let page = "diary";
@@ -47,30 +50,37 @@ function renderMeals(entries) {
 }
 
 function foodById(id) {
-  return state.foods.find((food) => food.id === id) ?? starterFoods.find((food) => food.id === id);
+  return state.foods.find((food) => food.id === id) ?? starterFoods.find((food) => food.id === id)
+    ?? indbFoods.find((food) => food.id === id);
 }
 
 function matchingFoods(term = "") {
   const savedIds = new Set(state.foods.map((food) => food.id));
-  const unedited = starterFoods.filter((food) => !savedIds.has(food.id));
-  const words = term.toLowerCase().trim().split(/\s+/);
+  const unedited = [...starterFoods, ...indbFoods].filter((food) => !savedIds.has(food.id));
+  const normalize = (value) => value.toLowerCase().replace(/rajmah/g, "rajma").replace(/daal|dhal/g, "dal")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const words = normalize(term).split(/\s+/);
   return [...state.foods, ...unedited].filter((food) => {
-    const searchable = (food.name + " " + (food.aliases ?? "")).toLowerCase();
+    const searchable = normalize(food.name + " " + (food.aliases ?? ""));
     return words.every((word) => searchable.includes(word));
   });
 }
 
 function foodBasis(food) {
   return fmt(food.nutrition.kcal) + " kcal per " + esc(food.unit) +
-    (food.grams ? " · " + food.grams + " g reference" : "");
+    (food.grams ? " · " + food.grams + " g reference" : food.sourceUnit ? " · INDB " + esc(food.sourceUnit) : "");
+}
+
+function resultsHint(count) {
+  return count > 45 ? `<p class="wh-muted">Showing 45 of ${fmt(count)} foods. Search to narrow the list.</p>` : "";
 }
 
 function renderLibrary(term = "") {
   const foods = matchingFoods(term);
-  get(".wh-list").innerHTML = foods.length ? foods.map((food) =>
+  get(".wh-list").innerHTML = foods.length ? foods.slice(0, 45).map((food) =>
     `<div class="wh-row"><button data-food="${esc(food.id)}"><b>${esc(food.name)}</b><small>${foodBasis(food)}</small></button>
     <button data-edit-food="${esc(food.id)}" aria-label="Edit ${esc(food.name)}">Edit</button></div>`
-  ).join("") : '<p class="wh-muted">No matches. Scan a label or add a food.</p>';
+  ).join("") + resultsHint(foods.length) : '<p class="wh-muted">No matches. Scan a label or add a food.</p>';
 }
 
 function render() {
@@ -84,7 +94,9 @@ function render() {
   const main = get(".wh-main");
   if (page === "library") {
     main.innerHTML = heading("Food library", "Shared by your household", '<div class="wh-actions"><button class="wh-primary" data-scan>Scan label</button><button data-new>+ Add food</button></div>') +
-      '<div class="wh-panel"><label>Search foods<input type="search" data-search></label><p class="wh-muted wh-catalog-note">Starter foods use USDA reference portions. Edit an estimate to match your recipe.</p><div class="wh-list"></div></div>';
+      `<div class="wh-panel"><label>Search foods<input type="search" data-search></label>
+      <div class="wh-row wh-catalog-note"><small>${indbFoods.length ? fmt(indbFoods.length) + " INDB dishes on this device" : "Add more Indian home dishes"}</small>
+        <button data-indb>Import Indian foods</button></div><div class="wh-list"></div></div>`;
     renderLibrary();
     return;
   }
@@ -95,9 +107,13 @@ function render() {
     return;
   }
   const totals = totalNutrition(entries);
-  const recent = [...new Set(state.entries.filter((entry) => entry.profileId === profileId)
-    .slice().reverse().map((entry) => entry.foodId))].filter(Boolean).slice(0, 3)
-    .map(foodById).filter(Boolean);
+  const recentEntries = state.entries.filter((entry) => entry.profileId === profileId).slice().reverse();
+  const recent = [...new Set(recentEntries.map((entry) => entry.foodId))].filter(Boolean).slice(0, 3)
+    .map((id) => {
+      const food = foodById(id);
+      const unit = recentEntries.find((entry) => entry.foodId === id)?.unit;
+      return food ? portionFor(food, unit) : null;
+    }).filter(Boolean);
   main.innerHTML = heading("Food diary", labelDate(day) + " · " + profileName(), '<button class="wh-primary" data-add="Snacks">+ Log food</button>') +
     `<div class="wh-grid"><div class="wh-panel wh-summary"><h2>Calories logged</h2>
     <p class="wh-total">${fmt(totals.kcal.value)} <span class="wh-unit">kcal</span></p>
@@ -106,7 +122,7 @@ function render() {
       return `<span>${name} ${missing === entries.length && missing > 0 ? "—" : fmt(value) + " g"}${missing ? "*" : ""}</span>`;
     }).join("")}</div>
     ${nutrients.some(([key]) => totals[key].missing) ? '<small>* Some entries have missing macro values.</small>' : ""}
-    <div class="wh-quick">${recent.map((food) => `<button data-repeat="${esc(food.id)}">+1 ${esc(food.unit)} · ${esc(food.name)}<small> · Snacks</small></button>`).join("")}
+    <div class="wh-quick">${recent.map((food) => `<button data-repeat="${esc(food.id)}" data-repeat-unit="${esc(food.unit)}">+1 ${esc(food.unit)} · ${esc(food.name)}<small> · Snacks</small></button>`).join("")}
     <button data-summary>Daily recap</button></div></div><div class="wh-panel">${renderMeals(entries)}</div></div>`;
 }
 
@@ -225,6 +241,39 @@ function applyLabelColumn(form) {
   updateScanPreview(form);
 }
 
+function showIndbImport() {
+  present("Import Indian foods", `<p class="wh-muted">Download the Indian Nutrient Databank workbook from Anuvaad, then choose the downloaded .xlsx file. Wellhouse reads it on this device.</p>
+    <div class="wh-fields"><a href="${workbookUrl}" target="_blank" rel="noopener noreferrer">Download INDB workbook ↗</a>
+      <label>Choose INDB workbook<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-indb-file></label>
+      <p data-indb-status role="status"></p></div>`, { type: "indb-import" });
+}
+
+async function importIndb(input) {
+  const context = draft;
+  if (!input.files?.[0] || context?.type !== "indb-import" || saving) return;
+  input.disabled = true;
+  const notice = get("[data-indb-status]");
+  notice.textContent = "Reading recipes…";
+  try {
+    const recipes = await readIndbWorkbook(input.files[0]);
+    if (!dialog.open || draft !== context) return;
+    indbFoods = await accessIndbCatalog(recipes);
+    if (dialog.open && draft === context) dialog.close();
+    render();
+    status(fmt(indbFoods.length) + " Indian dishes are ready to search offline.");
+  } catch (error) {
+    notice.textContent = error.message || "Couldn’t import this workbook.";
+  } finally {
+    input.value = "";
+    input.disabled = false;
+  }
+}
+
+function portionFor(food, unit) {
+  const variant = food.variants?.find((option) => option.unit === unit);
+  return variant ? { ...food, ...variant } : food;
+}
+
 function picker(meal) {
   present("Log food", `<p class="wh-muted">${esc(profileName())} · ${esc(labelDate(day))} · ${meal}</p>
   <div class="wh-fields"><label>Search foods<input type="search" data-picker-search></label>
@@ -236,9 +285,9 @@ function picker(meal) {
 
 function renderPickerFoods(term = "") {
   const foods = matchingFoods(term);
-  get("[data-picker-foods]").innerHTML = foods.length ? foods.map((food) =>
+  get("[data-picker-foods]").innerHTML = foods.length ? foods.slice(0, 45).map((food) =>
     `<button data-food="${esc(food.id)}" data-meal="${draft.meal}"><b>${esc(food.name)}</b>
-    <small>${foodBasis(food)}</small></button>`).join("") : '<p class="wh-muted">No matching foods.</p>';
+    <small>${foodBasis(food)}</small></button>`).join("") + resultsHint(foods.length) : '<p class="wh-muted">No matching foods.</p>';
 }
 
 function entryEditor(meal, entry) {
@@ -252,13 +301,15 @@ function entryEditor(meal, entry) {
 }
 
 function portions(food, meal) {
-  present(food.name, `<p class="wh-muted">${foodBasis(food)}.
-    ${food.fdcId ? `<a href="https://fdc.nal.usda.gov/food-details/${food.fdcId}/nutrients" target="_blank" rel="noopener noreferrer">USDA estimate</a>` : ""}</p><form>
+  present(food.name, `<p class="wh-muted"><span data-portion-basis>${foodBasis(food)}</span>.
+    ${food.fdcId ? `<a href="https://fdc.nal.usda.gov/food-details/${food.fdcId}/nutrients" target="_blank" rel="noopener noreferrer">USDA estimate</a>` : food.source === "indb" ? `<a href="${databankUrl}" target="_blank" rel="noopener noreferrer">INDB recipe estimate</a>` : ""}</p><form>
     ${entryDetails(meal, day, timeKey())}
+    ${food.variants ? `<label>Portion type<select name="portion-unit">${food.variants.map((option) =>
+      `<option value="${esc(option.unit)}" ${option.unit === food.unit ? "selected" : ""}>${esc(option.unit)}${option.grams ? " (" + option.grams + " g)" : option.sourceUnit ? " (" + esc(option.sourceUnit) + ")" : ""}</option>`).join("")}</select></label>` : ""}
     <div class="wh-fields">${state.profiles.map((person) => {
       const checked = person.id === profileId;
       return `<div class="wh-person"><label><input type="checkbox" name="person" value="${esc(person.id)}" ${checked ? "checked" : ""}>${esc(person.name)}</label>
-      <label>${esc(food.unit)}<input name="amount-${esc(person.id)}" type="number" min="0.01" max="100" step="0.01" value="1" ${checked ? "required" : "disabled"}></label>
+      <label><span data-portion-unit>${esc(food.unit)}</span><input name="amount-${esc(person.id)}" type="number" min="0.01" max="100" step="0.01" value="1" ${checked ? "required" : "disabled"}></label>
       <output data-portion="${esc(person.id)}"></output></div>`;
     }).join("")}</div><button class="wh-primary" data-save-portions>Log food</button></form>`,
   { type: "portions", food });
@@ -266,13 +317,16 @@ function portions(food, meal) {
 }
 
 function updatePortions() {
+  const food = portionFor(draft.food, get('[name="portion-unit"]')?.value);
+  get("[data-portion-basis]").innerHTML = foodBasis(food);
+  dialog.querySelectorAll("[data-portion-unit]").forEach((label) => { label.textContent = food.unit; });
   let count = 0;
   for (const choice of dialog.querySelectorAll('input[name="person"]')) {
     const input = dialog.querySelector(`[name="amount-${choice.value}"]`);
     const output = dialog.querySelector(`[data-portion="${choice.value}"]`);
     input.disabled = !choice.checked;
     input.required = choice.checked;
-    output.textContent = choice.checked && input.value ? fmt(Number(input.value) * draft.food.nutrition.kcal) + " kcal" : "—";
+    output.textContent = choice.checked && input.value ? fmt(Number(input.value) * food.nutrition.kcal) + " kcal" : "—";
     count += Number(choice.checked);
   }
   const button = get("[data-save-portions]");
@@ -435,6 +489,7 @@ root.addEventListener("click", (event) => {
     ).join("")}<button class="wh-primary">Save names</button></form>`, { type: "profiles" });
   }
   if (data.scan !== undefined) startScan();
+  if (data.indb !== undefined) showIndbImport();
   if (data.new !== undefined || data.editFood) foodEditor(foodById(data.editFood));
   if (data.add) picker(data.add);
   if (data.quick) entryEditor(data.quick);
@@ -448,7 +503,7 @@ root.addEventListener("click", (event) => {
     save((fresh) => { fresh.entries = fresh.entries.filter(({ id }) => id !== entryId); }, "Entry deleted.");
   }
   if (data.repeat) {
-    const food = foodById(data.repeat);
+    const food = portionFor(foodById(data.repeat), data.repeatUnit);
     const log = newLog(food, profileId, 1, dayKey(), timeKey(), "Snacks", id());
     save((fresh) => fresh.entries.push(log), "Logged one " + food.unit + " for " + profileName() + ".");
   }
@@ -466,6 +521,7 @@ root.addEventListener("input", (event) => {
   if (dialog.open && draft?.type === "scan-review" && event.target.form) updateScanPreview(event.target.form);
 });
 root.addEventListener("change", (event) => {
+  if (event.target.matches("[data-indb-file]")) importIndb(event.target);
   if (event.target.matches("[data-label-photo]")) scanPhoto(event.target.files?.[0]);
   if (dialog.open && draft?.type === "scan-review") {
     if (event.target.name === "column") applyLabelColumn(event.target.form);
@@ -534,8 +590,9 @@ root.addEventListener("submit", (event) => {
     const recipients = form.getAll("person");
     if (!recipients.length) return;
     const batchId = id();
+    const food = portionFor(draft.food, form.get("portion-unit"));
     const logs = recipients.map((person) =>
-      newLog(draft.food, person, Number(form.get("amount-" + person)), date, time, meal, batchId));
+      newLog(food, person, Number(form.get("amount-" + person)), date, time, meal, batchId));
     save((fresh) => fresh.entries.push(...logs), "Logged for " + recipients.map(profileName).join(", ") + ".");
   }
 });
@@ -543,7 +600,7 @@ root.addEventListener("submit", (event) => {
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden || dialog.open || saving || !state) return;
   try {
-    state = await accessHousehold();
+    [state, indbFoods] = await Promise.all([accessHousehold(), accessIndbCatalog()]);
     if (page === "diary") day = dayKey();
     render();
   } catch (error) {
@@ -568,7 +625,7 @@ get("#install").addEventListener("click", async () => {
 window.addEventListener("appinstalled", () => { get("#install").hidden = true; });
 
 try {
-  state = await accessHousehold();
+  [state, indbFoods] = await Promise.all([accessHousehold(), accessIndbCatalog()]);
   render();
 } catch (error) {
   get(".wh-main").textContent = "Couldn’t open the food diary. " + error.message;
