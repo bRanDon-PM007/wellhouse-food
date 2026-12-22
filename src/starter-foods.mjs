@@ -20,8 +20,8 @@ export const starterFoods = [
   [2705740, "Paneer", "katori", 150, "cheese", {"kcal": 299, "protein": 15.9, "carbs": 22.5, "fat": 15.5}],
   [2707613, "Naan (quarter of a large naan)", "piece", 44, "nan", {"kcal": 311, "protein": 11.1, "carbs": 50.2, "fat": 7.28}],
   [2708730, "Samosa (regular)", "piece", 100, "", {"kcal": 310, "protein": 5.14, "carbs": 33.2, "fat": 17.5}],
-  [2709224, "Banana", "piece", 126, "kela", {"kcal": 97.0, "protein": 0.74, "carbs": 22.7, "fat": 0.28}],
-  [2709242, "Mango (sliced)", "katori", 150, "aam", {"kcal": 60.0, "protein": 0.82, "carbs": 15.0, "fat": 0.38}],
+  [2709224, "Banana", "piece", 126, "kela fruit fruits", {"kcal": 97.0, "protein": 0.74, "carbs": 22.7, "fat": 0.28}],
+  [2709242, "Mango (sliced)", "katori", 150, "aam fruit fruits", {"kcal": 60.0, "protein": 0.82, "carbs": 15.0, "fat": 0.38}],
   [2705385, "Whole milk", "serving", 244, "doodh cup", {"kcal": 61.0, "protein": 3.27, "carbs": 4.63, "fat": 3.2}],
 ].map(([fdcId, name, unit, grams, aliases, per100g]) => ({
   id: "usda-" + fdcId, name, unit, grams, aliases, fdcId,

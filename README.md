@@ -16,7 +16,7 @@ Food has a dedicated IndexedDB database, manifest ID, and cache prefix. Deployme
 
 ## Starter food catalog
 
-The Library and Log food picker include 21 entries derived from [USDA FoodData Central’s FNDDS 2021–2023 survey foods](https://fdc.nal.usda.gov/download-datasets/) (CC0). The catalog contains the source food IDs and original reference nutrients per 100 g. Piece sizes follow the dataset reference portions. Wellhouse assumes 150 g per katori and 200 g for a plate of biryani. Those are logging references, and household recipes and portion weights vary. Editing a starter food saves a household version under the same ID so future logs use your values. Historical entries keep their original recorded nutrition.
+The Library and Log food picker include 21 starter entries from FNDDS 2021–2023 and 63 everyday foods from SR Legacy (April 2018). Both are available from [USDA FoodData Central](https://fdc.nal.usda.gov/download-datasets/) under CC0. The everyday foods include fruits, vegetables, grains, pulses, nuts, and proteins. Search English or common Indian names, such as amrood for guava. The catalog contains the source food IDs and original reference nutrients per 100 g. Piece sizes follow the dataset reference portions. Wellhouse assumes 150 g per katori and 200 g for a plate of biryani. Those are logging references, and household recipes and portion weights vary. Editing a starter food saves a household version under the same ID so future logs use your values. Historical entries keep their original recorded nutrition.
 
 ## Import the Indian Nutrient Databank
 

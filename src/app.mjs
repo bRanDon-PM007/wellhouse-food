@@ -6,12 +6,14 @@ import { readLabelPhoto } from "./ocr.mjs?v=1";
 
 import { canRunGemma, gemmaReady, downloadGemma, summarizeWithGemma, removeGemma } from "./gemma.mjs?v=1";
 
-import { starterFoods } from "./starter-foods.mjs?v=1";
+import { starterFoods } from "./starter-foods.mjs?v=2";
+import { everydayFoods } from "./everyday-foods.mjs?v=1";
 
 import { readIndbWorkbook, workbookUrl, databankUrl } from "./indb.mjs?v=1";
 
 import { shiftDay, dailyCalories, chartRange, chartDays } from "./history.mjs?v=1";
 
+const bundledFoods = [...starterFoods, ...everydayFoods];
 const root = document.querySelector("#wh-food");
 const get = (selector) => root.querySelector(selector);
 const dialog = get("dialog");
@@ -56,13 +58,13 @@ function renderMeals(entries) {
 }
 
 function foodById(id) {
-  return state.foods.find((food) => food.id === id) ?? starterFoods.find((food) => food.id === id)
+  return state.foods.find((food) => food.id === id) ?? bundledFoods.find((food) => food.id === id)
     ?? indbFoods.find((food) => food.id === id);
 }
 
 function matchingFoods(term = "") {
   const savedIds = new Set(state.foods.map((food) => food.id));
-  const unedited = [...starterFoods, ...indbFoods].filter((food) => !savedIds.has(food.id));
+  const unedited = [...bundledFoods, ...indbFoods].filter((food) => !savedIds.has(food.id));
   const normalize = (value) => value.toLowerCase().replace(/rajmah/g, "rajma").replace(/daal|dhal/g, "dal")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const words = normalize(term).split(/\s+/);
@@ -100,7 +102,7 @@ function render() {
   const main = get(".wh-main");
   if (page === "library") {
     main.innerHTML = heading("Food library", "Shared by your household", '<div class="wh-actions"><button class="wh-primary" data-scan>Scan label</button><button data-new>Add New Food</button></div>') +
-      `<div class="wh-panel"><label>Search foods<input type="search" data-search></label>
+      `<div class="wh-panel"><label>Search foods<input type="search" data-search placeholder="Try fruit, amrood or moong"></label>
       <div class="wh-row wh-catalog-note"><small>${indbFoods.length ? fmt(indbFoods.length) + " INDB dishes on this device" : "Add more Indian home dishes"}</small>
         <button data-indb>Import Indian foods</button></div><div class="wh-list"></div></div>`;
     renderLibrary();
