@@ -122,13 +122,18 @@ function render() {
   main.innerHTML = heading("Food diary", labelDate(day) + " · " + profileName()) +
     `<div class="wh-grid"><div class="wh-panel wh-summary"><h2>Calories logged</h2>
     <p class="wh-total">${fmt(totals.kcal.value)} <span class="wh-unit">kcal</span></p>
-    <div class="wh-macros">${nutrients.slice(1).map(([key, name]) => {
-      const { value, missing } = totals[key];
-      return `<span>${name} ${missing === entries.length && missing > 0 ? "—" : fmt(value) + " g"}${missing ? "*" : ""}</span>`;
-    }).join("")}</div>
-    ${nutrients.some(([key]) => totals[key].missing) ? '<small>* Some entries have missing macro values.</small>' : ""}
+    ${renderMacros(totals, entries.length)}
     <div class="wh-quick">${recent.map((food) => `<button data-repeat="${esc(food.id)}" data-repeat-unit="${esc(food.unit)}">+1 ${esc(food.unit)} · ${esc(food.name)}<small> · Snacks</small></button>`).join("")}
     <button data-summary>Daily recap</button></div></div><div class="wh-panel">${renderMeals(entries)}</div></div>`;
+}
+
+function renderMacros(totals, entryCount) {
+  const macros = nutrients.slice(1);
+  return `<div class="wh-macros">${macros.map(([key, name]) => {
+    const { value, missing } = totals[key];
+    return `<span>${name} ${missing === entryCount && missing > 0 ? "—" : fmt(value) + " g"}${missing ? "*" : ""}</span>`;
+  }).join("")}</div>
+  ${macros.some(([key]) => totals[key].missing) ? '<small>* Some entries have missing macro values.</small>' : ""}`;
 }
 
 function renderHistory(main) {
@@ -139,6 +144,7 @@ function renderHistory(main) {
         <div class="wh-history-day" aria-live="polite"><h2 data-history-date></h2><p data-history-total></p></div>
         <button type="button" data-day-step="1" aria-label="Next day">›</button>
         <label class="wh-calendar"><span aria-hidden="true">▦</span><input type="date" data-date aria-label="Choose log date"></label>
+        <div data-history-macros aria-live="polite"></div>
       </section>
       <section class="wh-panel wh-history-chart" aria-labelledby="wh-calories-by-day">
         <h2 id="wh-calories-by-day">Calories by day</h2>
@@ -155,9 +161,11 @@ function renderHistory(main) {
 function updateHistory() {
   const today = dayKey();
   const entries = entriesFor();
+  const totals = totalNutrition(entries);
   get("[data-history-date]").textContent = historyDate(day);
   get("[data-history-total]").textContent = entries.length
-    ? fmt(totalNutrition(entries).kcal.value) + " kcal logged" : "No food logged";
+    ? fmt(totals.kcal.value) + " kcal logged" : "No food logged";
+  get("[data-history-macros]").innerHTML = renderMacros(totals, entries.length);
   get("[data-day-step='1']").disabled = day >= today;
   const input = get("[data-date]");
   input.max = today;

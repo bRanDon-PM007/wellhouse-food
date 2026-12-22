@@ -106,3 +106,7 @@ body{margin:0;padding:clamp(7px,3vw,24px);background:#0f0d15}
   #wh-food .wh-history-date button,#wh-food .wh-calendar{width:35px}
   #wh-food .wh-history-day h2{font-size:15px}
 }
+
+#wh-food [data-history-macros]{grid-column:1/-1;text-align:center}
+#wh-food [data-history-macros] .wh-macros{justify-content:center;margin:4px 0 0;font-size:12px;gap:5px}
+#wh-food [data-history-macros] small{display:block;margin-top:5px}
