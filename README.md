@@ -18,6 +18,12 @@ Food has a dedicated IndexedDB database, manifest ID, and cache prefix. Deployme
 
 The Library and Log food picker include 21 starter entries from FNDDS 2021–2023 and 63 everyday foods from SR Legacy (April 2018). Both are available from [USDA FoodData Central](https://fdc.nal.usda.gov/download-datasets/) under CC0. The everyday foods include fruits, vegetables, grains, pulses, nuts, and proteins. Search English or common Indian names, such as amrood for guava. The catalog contains the source food IDs and original reference nutrients per 100 g. Piece sizes follow the dataset reference portions. Wellhouse assumes 150 g per katori and 200 g for a plate of biryani. Those are logging references, and household recipes and portion weights vary. Editing a starter food saves a household version under the same ID so future logs use your values. Historical entries keep their original recorded nutrition.
 
+## Download the full SR Legacy catalog
+
+Choose **Library → Download USDA foods** once while online. The compact catalog includes all 7,793 April 2018 SR Legacy foods with their USDA name, energy, protein, carbohydrate, and fat values. Wellhouse stores the downloaded rows in a separate IndexedDB record. One search combines the imported INDB recipes, USDA catalog, starter foods, and saved household foods, with household edits taking priority. Past logs keep their original nutrition values.
+
+The download is about 0.71 MB before transfer compression. Reference sizes are 100 g per serving, 150 g per katori, and 200 g per plate. Piece is offered when USDA lists a usable counted portion such as a slice or a medium fruit. The catalog covers [USDA FoodData Central SR Legacy](https://fdc.nal.usda.gov/download-datasets/), with branded products and other FDC collections available as separate source downloads. The generator in `tools/build-usda-sr-legacy.py` reads the official JSON ZIP and creates the app’s compact catalog. USDA FDC data are CC0.
+
 ## Import the Indian Nutrient Databank
 
 Open **Library → Import Indian foods**. Download the official Anuvaad workbook from the dialog, then choose that .xlsx file. Wellhouse imports up to the 1,014 recipe rows of the November 2024 release into this device's browser storage. The public app ships the reader, and obtains recipe numbers only from your selected workbook. Reimporting replaces only the imported catalog. Your own foods, edits, and earlier logs remain available.

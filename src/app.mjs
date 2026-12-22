@@ -1,4 +1,4 @@
-import { accessHousehold, accessIndbCatalog } from "./storage.mjs?v=2";
+import { accessHousehold, accessIndbCatalog, accessUsdaCatalog } from "./storage.mjs?v=3";
 import { nutrients, meals, units, scaleNutrition, totalNutrition, dayKey, timeKey } from "./nutrition.mjs?v=1";
 
 import { parseNutritionLabel, portionFactor } from "./label.mjs?v=1";
@@ -13,11 +13,15 @@ import { readIndbWorkbook, workbookUrl, databankUrl } from "./indb.mjs?v=1";
 
 import { shiftDay, dailyCalories, chartRange, chartDays } from "./history.mjs?v=1";
 
+import { asUsdaFoods, downloadUsdaFoods } from "./usda.mjs?v=1";
+
 const bundledFoods = [...starterFoods, ...everydayFoods];
 const root = document.querySelector("#wh-food");
 const get = (selector) => root.querySelector(selector);
 const dialog = get("dialog");
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const normalizeFood = (value) => value.toLowerCase().replace(/rajmah/g, "rajma").replace(/daal|dhal/g, "dal")
+  .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const fmt = (value) => value == null ? "—" : number.format(value);
 const esc = (value) => String(value).replace(/[&<>"']/g, (character) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -30,6 +34,8 @@ const labelDate = (date) => date === dayKey() ? "Today" : historyDate(date);
 const id = () => crypto.randomUUID();
 let state;
 let indbFoods = [];
+let usdaFoods = new Map();
+let downloadingUsda = false;
 let profileId = "profile-1";
 let day = dayKey();
 let page = "diary";
@@ -59,24 +65,31 @@ function renderMeals(entries) {
 
 function foodById(id) {
   return state.foods.find((food) => food.id === id) ?? bundledFoods.find((food) => food.id === id)
-    ?? indbFoods.find((food) => food.id === id);
+    ?? indbFoods.find((food) => food.id === id) ?? usdaFoods.get(id);
 }
 
 function matchingFoods(term = "") {
-  const savedIds = new Set(state.foods.map((food) => food.id));
-  const unedited = [...bundledFoods, ...indbFoods].filter((food) => !savedIds.has(food.id));
-  const normalize = (value) => value.toLowerCase().replace(/rajmah/g, "rajma").replace(/daal|dhal/g, "dal")
-    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const words = normalize(term).split(/\s+/);
-  return [...state.foods, ...unedited].filter((food) => {
-    const searchable = normalize(food.name + " " + (food.aliases ?? ""));
-    return words.every((word) => searchable.includes(word));
-  });
+  const owned = new Set(state.foods.map((food) => food.id));
+  const curated = [...state.foods, ...[...bundledFoods, ...indbFoods].filter((food) => !owned.has(food.id))];
+  const claimed = new Set(curated.map((food) => food.id));
+  const normalized = normalizeFood(term);
+  const words = normalized.split(/\s+/);
+  const matches = (text) => words.every((word) => text.includes(word));
+  const direct = curated.filter((food) => matches(normalizeFood(food.name + " " + (food.aliases ?? ""))));
+  const exact = [], leading = [], others = [];
+  for (const food of usdaFoods.values()) {
+    if (claimed.has(food.id) || !matches(food.searchText)) continue;
+    if (food.searchText === normalized) exact.push(food);
+    else if (food.searchText.startsWith(normalized)) leading.push(food);
+    else others.push(food);
+  }
+  return [...direct, ...exact, ...leading, ...others];
 }
 
 function foodBasis(food) {
   return fmt(food.nutrition.kcal) + " kcal per " + esc(food.unit) +
-    (food.grams ? " · " + food.grams + " g reference" : food.sourceUnit ? " · INDB " + esc(food.sourceUnit) : "");
+    (food.grams ? " · " + food.grams + " g reference" + (food.sourceUnit ? " · " + esc(food.sourceUnit) : "")
+      : food.sourceUnit ? " · INDB " + esc(food.sourceUnit) : "");
 }
 
 function resultsHint(count) {
@@ -104,7 +117,12 @@ function render() {
     main.innerHTML = heading("Food library", "Shared by your household", '<div class="wh-actions"><button class="wh-primary" data-scan>Scan label</button><button data-new>Add New Food</button></div>') +
       `<div class="wh-panel"><label>Search foods<input type="search" data-search placeholder="Try fruit, amrood or moong"></label>
       <div class="wh-row wh-catalog-note"><small>${indbFoods.length ? fmt(indbFoods.length) + " INDB dishes on this device" : "Add more Indian home dishes"}</small>
-        <button data-indb>Import Indian foods</button></div><div class="wh-list"></div></div>`;
+        <button data-indb>Import Indian foods</button></div>
+      <div class="wh-row wh-catalog-note"><small data-usda-note>${usdaFoods.size
+        ? fmt(usdaFoods.size) + " USDA foods available offline"
+        : "USDA SR Legacy · 7,793 foods"}</small>
+        ${usdaFoods.size ? "" : `<button data-usda-download ${downloadingUsda ? "disabled" : ""}>${downloadingUsda ? "Downloading…" : "Download USDA foods"}</button>`}</div>
+      <div class="wh-list"></div></div>`;
     renderLibrary();
     return;
   }
@@ -362,6 +380,42 @@ function applyLabelColumn(form) {
   updateScanPreview(form);
 }
 
+function loadUsdaRows(rows) {
+  usdaFoods = new Map(asUsdaFoods(rows).map((food) => [
+    food.id, { ...food, searchText: normalizeFood(food.name) }
+  ]));
+}
+
+async function addUsdaCatalog() {
+  if (downloadingUsda || usdaFoods.size) return;
+  downloadingUsda = true;
+  const button = get("[data-usda-download]");
+  button.disabled = true;
+  button.textContent = "Downloading…";
+  status("Downloading the USDA catalog…");
+  try {
+    const rows = await downloadUsdaFoods();
+    await accessUsdaCatalog(rows);
+    loadUsdaRows(rows);
+    if (page === "library") {
+      const term = get("[data-search]").value;
+      get("[data-usda-download]")?.remove();
+      get("[data-usda-note]").textContent = fmt(usdaFoods.size) + " USDA foods available offline";
+      renderLibrary(term);
+    }
+    status(fmt(usdaFoods.size) + " USDA foods are ready to search offline.");
+  } catch (error) {
+    status(navigator.onLine ? error.message : "Go online to download the USDA catalog once.");
+  } finally {
+    downloadingUsda = false;
+    const control = get("[data-usda-download]");
+    if (control) {
+      control.disabled = false;
+      control.textContent = "Download USDA foods";
+    }
+  }
+}
+
 function showIndbImport() {
   present("Import Indian foods", `<p class="wh-muted">Download the Indian Nutrient Databank workbook from Anuvaad, then choose the downloaded .xlsx file. Wellhouse reads it on this device.</p>
     <div class="wh-fields"><a href="${workbookUrl}" target="_blank" rel="noopener noreferrer">Download INDB workbook ↗</a>
@@ -616,6 +670,7 @@ root.addEventListener("click", (event) => {
   if (data.chartDay) showHistoryDay(data.chartDay);
   if (data.scan !== undefined) startScan();
   if (data.indb !== undefined) showIndbImport();
+  if (data.usdaDownload !== undefined) addUsdaCatalog();
   if (data.new !== undefined || data.editFood) foodEditor(foodById(data.editFood));
   if (data.add) picker(data.add);
   if (data.quick) entryEditor(data.quick);
@@ -750,7 +805,10 @@ get("#install").addEventListener("click", async () => {
 window.addEventListener("appinstalled", () => { get("#install").hidden = true; });
 
 try {
-  [state, indbFoods] = await Promise.all([accessHousehold(), accessIndbCatalog()]);
+  const [household, recipes, usdaRows] = await Promise.all([accessHousehold(), accessIndbCatalog(), accessUsdaCatalog()]);
+  state = household;
+  indbFoods = recipes;
+  loadUsdaRows(usdaRows);
   render();
 } catch (error) {
   get(".wh-main").textContent = "Couldn’t open the food diary. " + error.message;

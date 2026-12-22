@@ -58,13 +58,17 @@ export async function accessHousehold(update) {
   });
 }
 
-export async function accessIndbCatalog(foods) {
+async function accessCatalog(key, foods) {
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = database.transaction("household", foods ? "readwrite" : "readonly");
     const store = transaction.objectStore("household");
-    const request = foods ? store.put(foods, "indb-catalog") : store.get("indb-catalog");
+    const request = foods ? store.put(foods, key) : store.get(key);
     transaction.oncomplete = () => resolve(foods ?? request.result ?? []);
-    transaction.onabort = () => reject(transaction.error ?? new Error("The Indian food import was interrupted."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("The food catalog could not be saved or read."));
   });
 }
+
+
+export const accessIndbCatalog = (foods) => accessCatalog("indb-catalog", foods);
+export const accessUsdaCatalog = (foods) => accessCatalog("usda-sr-legacy-catalog", foods);
